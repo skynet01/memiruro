@@ -161,6 +161,7 @@ function createApp() {
     const keep = new Set(chosen.map(c => c.id));
     // Keep global search even when the search shelf is hidden.
     if (!chosen.some(c => c.search)) keep.add(constants.SEARCH_CATALOG.id);
+    for (const c of constants.LIBRARY_CATALOGS) keep.add(c.id);
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'max-age=3600');
     res.json({ ...addonInterface.manifest, catalogs: addonInterface.manifest.catalogs.filter(c => keep.has(c.id)) });

@@ -80,13 +80,25 @@ const manifest = {
     // metadata addons (kitsu:, mal:, anilist:).
     { name: 'stream', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes }
   ],
-  catalogs: [...constants.CATALOGS, constants.SEARCH_CATALOG].map(catalog => ({
-    type: constants.CONTENT_TYPE,
-    id: catalog.id,
-    name: catalog.name,
-    extra: catalogExtra(catalog)
-  })),
+  catalogs: [
+    ...[...constants.CATALOGS, constants.SEARCH_CATALOG].map(catalog => ({
+      type: constants.CONTENT_TYPE,
+      id: catalog.id,
+      name: catalog.name,
+      extra: catalogExtra(catalog)
+    })),
+    ...constants.LIBRARY_CATALOGS.map(catalog => ({
+      type: constants.CONTENT_TYPE,
+      id: catalog.id,
+      name: catalog.name,
+      extra: [{ name: catalog.libraryExtra, isRequired: true, optionsLimit: 100 }],
+      extraSupported: [catalog.libraryExtra],
+      extraRequired: [catalog.libraryExtra]
+    }))
+  ],
   behaviorHints: {
+    // Stremio asks lastVideosIds for the library and notifies about new episodes.
+    newEpisodeNotifications: true,
     configurable: true,
     configurationRequired: false
   },

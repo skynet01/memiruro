@@ -105,3 +105,17 @@ test('stream handler: every route returns /play URLs; direct adds proxyHeaders; 
   assert.deepStrictEqual([payload.q, payload.s, payload.du], ['720', 'playlist', 1440]);
   assert.strictEqual(warmed.length, 3, 'one prewarm per option per list');
 });
+
+test('library catalogs return full metas for airing titles only', async () => {
+  const api = {
+    async getAnime(id) { return { id, title: { romaji: id }, status: id === 'done' ? 'FINISHED' : 'RELEASING', episode_counts: { sub: 2 }, next_airing: { episode_number: 3, air_at: '2026-12-12T14:00:00.000Z' } }; },
+    async listEpisodes() { return [{ episode_number: 1, aired_on: '2026-11-28' }, { episode_number: 2, aired_on: '2026-12-05' }]; }
+  };
+  const handler = new CatalogHandler(api, logger, config);
+  const res = await handler.handle({ id: 'miruro_last_videos', extra: { lastVideosIds: 'miruro:airing,miruro:done,kitsu:1,tt9' } });
+  assert.deepStrictEqual(res.metasDetailed.map(m => m.id), ['miruro:airing']);
+  const videos = res.metasDetailed[0].videos;
+  assert.deepStrictEqual(videos.map(v => [v.episode, v.released.slice(0, 10), v.available]), [[1, '2026-11-28', undefined], [2, '2026-12-05', undefined], [3, '2026-12-12', false]]);
+  const cal = await handler.handle({ id: 'miruro_calendar', extra: { calendarVideosIds: 'miruro:airing' } });
+  assert.strictEqual(cal.metasDetailed.length, 1);
+});

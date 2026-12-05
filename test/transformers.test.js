@@ -169,3 +169,8 @@ test('meta: trimmed trailer ids, sized TMDB images, upcoming episode', () => {
   const last = m.videos[m.videos.length - 1];
   assert.deepStrictEqual([last.episode, last.released, last.available], [4, '2026-12-12T14:00:00.000Z', false]);
 });
+
+test('episodes listed beyond the available count are marked upcoming', () => {
+  const m = toFullMeta({ ...anime, episode_counts: { sub: 2 } }, [1, 2, 3, 4].map(n => ({ episode_number: n, aired_on: '2027-01-0' + n })));
+  assert.deepStrictEqual(m.videos.map(v => v.available), [undefined, undefined, false, false]);
+});

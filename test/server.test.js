@@ -11,13 +11,16 @@ test('manifest lists only the configured shelves', async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const def = await (await fetch(`${base}/manifest.json`)).json();
-    assert.deepStrictEqual(def.catalogs.map(c => c.id), ['miruro_trending', 'miruro_popular', 'miruro_top_rated', 'miruro_newest', 'miruro_airing', 'miruro_movies']);
+    const LIB = ['miruro_calendar', 'miruro_last_videos'];
+    assert.deepStrictEqual(def.catalogs.map(c => c.id), ['miruro_trending', 'miruro_popular', 'miruro_top_rated', 'miruro_newest', 'miruro_airing', 'miruro_movies', ...LIB]);
+    assert.strictEqual(def.behaviorHints.newEpisodeNotifications, true);
+    assert.deepStrictEqual(def.catalogs.find(c => c.id === 'miruro_last_videos').extra, [{ name: 'lastVideosIds', isRequired: true, optionsLimit: 100 }]);
     const cfg = encodeURIComponent(JSON.stringify({ shelves: 'updated,popular' }));
     const custom = await (await fetch(`${base}/${cfg}/manifest.json`)).json();
-    assert.deepStrictEqual(custom.catalogs.map(c => c.id), ['miruro_popular', 'miruro_updated']);
+    assert.deepStrictEqual(custom.catalogs.map(c => c.id), ['miruro_popular', 'miruro_updated', ...LIB]);
     // Hiding Most Popular keeps search through a search-only catalog.
     const noSearch = await (await fetch(`${base}/${encodeURIComponent(JSON.stringify({ shelves: 'trending' }))}/manifest.json`)).json();
-    assert.deepStrictEqual(noSearch.catalogs.map(c => c.id), ['miruro_trending', 'miruro_search']);
+    assert.deepStrictEqual(noSearch.catalogs.map(c => c.id), ['miruro_trending', 'miruro_search', ...LIB]);
     assert.deepStrictEqual(noSearch.catalogs[1].extra[0], { name: 'search', isRequired: true });
     const bad = await fetch(`${base}/notjson/manifest.json`);
     assert.strictEqual(bad.status, 200);

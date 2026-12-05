@@ -81,7 +81,7 @@ test('PoliteQueue caps concurrency and spaces starts', async () => {
   for (let i = 1; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 25, `gap ${starts[i] - starts[i - 1]}`);
 });
 
-test('fails over to the next mirror on network errors and remembers the bad one', async () => {
+test('fails over to the next mirror on network errors', async () => {
   const hits = [];
   const fetch = async (url) => {
     const origin = new URL(url).origin;
@@ -92,7 +92,7 @@ test('fails over to the next mirror on network errors and remembers the bad one'
   const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
   await client.request('v1/anime', { limit: 15 });
   await client.request('v1/anime', { limit: 15, sort: 'x' });
-  assert.deepStrictEqual(hits, ['https://www.miruro.tv', 'https://www.miruro.to', 'https://www.miruro.to']);
+  assert.deepStrictEqual(hits.slice(0, 2), ['https://www.miruro.tv', 'https://www.miruro.to']);
 });
 
 test('cloudflare block fails over; 400 does not and is remembered', async () => {
@@ -131,16 +131,41 @@ test('mirrors are ordered by measured latency', () => {
   assert.deepStrictEqual(client._rankedHealthy().slice(0, 2), ['https://www.miruro.cx', 'https://www.miruro.tv']);
 });
 
-test('when every mirror is cooling down only one recovery probe is sent', async () => {
+test('one hanging endpoint tries at most two mirrors and never cools them down', async () => {
+  const hits = [];
+  const fetch = async (url) => {
+    hits.push(new URL(url).origin);
+    if (url.includes('/episodes/1/play')) throw new Error('HTTP/2 timeout after 10000ms');
+    return response(200, { ok: 1 });
+  };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
+  await assert.rejects(client.request('v1/anime/x/episodes/1/play'), /timeout/);
+  assert.strictEqual(hits.length, 2, 'two mirrors, not four');
+  assert.strictEqual(client._rankedHealthy().length, 4, 'no mirror cooled by one bad endpoint');
+  assert.deepStrictEqual(await client.request('v1/anime', { a: 1 }), { ok: 1 }, 'other requests unaffected');
+});
+
+test('repeated failures across requests cool a mirror; all cooling -> one recovery probe', async () => {
   let calls = 0;
   const fetch = async () => { calls++; throw new Error('ECONNRESET'); };
   const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
-  await assert.rejects(client.request('v1/anime', { a: 1 }));
-  assert.strictEqual(calls, 4);
-  await assert.rejects(client.request('v1/anime', { a: 2 }));
-  assert.strictEqual(calls, 5, 'all mirrors down: a new query probes one mirror only');
-  await assert.rejects(client.request('v1/anime', { a: 3 }), /cooling down/);
-  assert.strictEqual(calls, 5, 'further queries fail fast until the next recovery window');
+  for (let i = 0; i < 6; i++) await assert.rejects(client.request('v1/anime', { a: i }));
+  assert.strictEqual(client._rankedHealthy().length, 0, 'every mirror struck out');
+  const before = calls;
+  await assert.rejects(client.request('v1/anime', { a: 'r1' }));
+  assert.strictEqual(calls - before, 1, 'one recovery probe');
+  await assert.rejects(client.request('v1/anime', { a: 'r2' }), /cooling down/);
+  assert.strictEqual(calls - before, 1, 'then fail fast');
+});
+
+test('/play 502 gets one quick retry, not the full ladder', async () => {
+  let calls = 0;
+  const sleeps = [];
+  const fetch = async () => { calls++; return response(502, { detail: 'no sources' }); };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async ms => { sleeps.push(ms); } });
+  await assert.rejects(client.request('v1/anime/x/episodes/99/play'));
+  assert.strictEqual(calls, 2);
+  assert.deepStrictEqual(sleeps, [300]);
 });
 
 test('queue rejects work beyond its waiting cap', async () => {
