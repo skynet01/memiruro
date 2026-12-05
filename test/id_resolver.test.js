@@ -1,0 +1,106 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const IdResolver = require('../lib/services/id_resolver');
+
+const logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+function setup({ cinemeta, kitsu, search = [], episodes = {}, lookup = [] } = {}) {
+  const calls = { fetch: [], lookup: [], search: [], episodes: [] };
+  const cacheStore = new Map();
+  const api = {
+    async lookupByExternalId(kind, id) { calls.lookup.push([kind, id]); return lookup; },
+    async listAnimePage(filters) { calls.search.push(filters); return { data: search }; },
+    async listEpisodes(id) { calls.episodes.push(id); return episodes[id] || []; }
+  };
+  const fetchJson = async (url) => {
+    calls.fetch.push(url);
+    if (url.includes('cinemeta')) return cinemeta ? { meta: cinemeta } : null;
+    if (url.includes('kitsu')) return kitsu || null;
+    return null;
+  };
+  const cacheWrap = async (key, ttl, fn) => {
+    if (cacheStore.has(key)) return cacheStore.get(key);
+    const value = await fn();
+    cacheStore.set(key, value);
+    return value;
+  };
+  return { calls, resolver: new IdResolver({ api, cacheWrap, fetchJson, logger, ttl: { hit: 10, miss: 1 } }) };
+}
+
+test('native ids pass through; movie ids default to episode 1', async () => {
+  const { resolver } = setup();
+  assert.deepStrictEqual(await resolver.resolve('anime', 'miruro:abc:4'), { id: 'abc', episode: 4 });
+  assert.deepStrictEqual(await resolver.resolve('anime', 'miruro:abc'), { id: 'abc', episode: 1 });
+  assert.strictEqual(await resolver.resolve('series', 'garbage:1'), null);
+});
+
+test('anilist and mal ids use the miruro lookup and are cached', async () => {
+  const { resolver, calls } = setup({ lookup: [{ id: 'frieren', external_ids: { anilist: ['154587'], mal: ['52991'] } }] });
+  assert.deepStrictEqual(await resolver.resolve('series', 'anilist:154587:3'), { id: 'frieren', episode: 3 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'anilist:154587:4'), { id: 'frieren', episode: 4 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'mal:52991:1'), { id: 'frieren', episode: 1 });
+  assert.deepStrictEqual(calls.lookup, [['anilist', 154587], ['mal', 52991]]);
+});
+
+test('kitsu ids map through kitsu mappings to anilist', async () => {
+  const { resolver, calls } = setup({
+    kitsu: { data: [{ attributes: { externalSite: 'myanimelist/anime', externalId: '52991' } }, { attributes: { externalSite: 'anilist/anime', externalId: '154587' } }] },
+    lookup: [{ id: 'frieren', external_ids: { anilist: ['154587'] } }]
+  });
+  assert.deepStrictEqual(await resolver.resolve('anime', 'kitsu:46474:2'), { id: 'frieren', episode: 2 });
+  assert.deepStrictEqual(calls.lookup, [['anilist', 154587]]);
+});
+
+test('imdb series episodes map by aired season across entries', async () => {
+  const { resolver, calls } = setup({
+    cinemeta: { name: 'Frieren', genres: ['Animation'], country: 'Japan' },
+    search: [
+      { id: 's1', format: 'TV', season_year: 2023, external_ids: { imdb: ['tt1'] } },
+      { id: 's2', format: 'TV', season_year: 2026, external_ids: { imdb: ['tt1'] } },
+      { id: 'other', format: 'TV', season_year: 2024, external_ids: { imdb: ['tt9'] } }
+    ],
+    episodes: {
+      s1: [1, 2].map(n => ({ episode_number: n, aired_season_number: 1, absolute_number: n })),
+      s2: [1, 2, 3].map(n => ({ episode_number: n, aired_season_number: 2, absolute_number: 28 + n }))
+    }
+  });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt1:2:3'), { id: 's2', episode: 3 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt1:1:2'), { id: 's1', episode: 2 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt1:5:1'), null);
+  assert.strictEqual(calls.fetch.length, 1, 'cinemeta fetched once');
+  assert.deepStrictEqual(calls.episodes.filter(id => id === 'other'), []);
+});
+
+test('non-anime imdb titles never hit miruro', async () => {
+  const { resolver, calls } = setup({ cinemeta: { name: 'The Simpsons', genres: ['Animation', 'Comedy'], country: 'United States' } });
+  assert.strictEqual(await resolver.resolve('series', 'tt0096697:1:1'), null);
+  assert.strictEqual(await resolver.resolve('series', 'tt0096697:1:2'), null);
+  assert.strictEqual(calls.search.length, 0);
+  assert.strictEqual(calls.fetch.length, 1);
+});
+
+test('imdb movies prefer MOVIE entries', async () => {
+  const { resolver } = setup({
+    cinemeta: { name: 'Your Name', genres: ['Animation'], country: 'Japan' },
+    search: [{ id: 'tv', format: 'TV', external_ids: { imdb: ['tt5'] } }, { id: 'mv', format: 'MOVIE', external_ids: { imdb: ['tt5'] } }]
+  });
+  assert.deepStrictEqual(await resolver.resolve('movie', 'tt5'), { id: 'mv', episode: 1 });
+});
+
+test('a failed candidate episode list fails the resolution instead of shifting episodes', async () => {
+  const { resolver } = setup({
+    cinemeta: { name: 'X', genres: ['Animation'], country: 'Japan' },
+    search: [{ id: 'a', format: 'TV', season_year: 1, external_ids: { imdb: ['tt7'] } }, { id: 'b', format: 'TV', season_year: 2, external_ids: { imdb: ['tt7'] } }]
+  });
+  resolver.api.listEpisodes = async (id) => { if (id === 'a') throw new Error('upstream down'); return [{ episode_number: 1, aired_season_number: 1, absolute_number: 13 }]; };
+  await assert.rejects(resolver.resolve('series', 'tt7:1:1'), /upstream down/);
+});
+
+test('metadata outages are not cached as "not anime"', async () => {
+  let attempts = 0;
+  const { resolver } = setup();
+  resolver.fetchJson = async () => { attempts++; if (attempts === 1) throw new Error('timeout'); return { meta: { name: 'Y', genres: ['Animation'], country: 'Japan' } }; };
+  await assert.rejects(resolver.resolve('series', 'tt8:1:1'));
+  await resolver.resolve('series', 'tt8:1:1');
+  assert.strictEqual(attempts, 2);
+});

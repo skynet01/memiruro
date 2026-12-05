@@ -1,0 +1,77 @@
+const test = require('node:test');
+const assert = require('node:assert');
+process.env.LOG_LEVEL = 'silent';
+const config = require('../lib/config');
+const { CatalogHandler, StreamHandler } = require('../lib/handlers');
+const HlsProxy = require('../lib/services/hls_proxy');
+
+const logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+function fakeApi() {
+  const calls = [];
+  return {
+    calls,
+    async listAnimeWindow(filters, skip) {
+      calls.push({ filters, skip });
+      return [{ id: `s${skip}`, title: { romaji: 'x' } }];
+    },
+    async trendingSeason() {
+      return Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, title: { romaji: `t${i}` } }));
+    }
+  };
+}
+
+test('catalog passes skip and genre through to the item window', async () => {
+  const api = fakeApi();
+  const handler = new CatalogHandler(api, logger, config);
+  const res = await handler.handle({ id: 'miruro_airing', extra: { skip: '37', genre: 'Action' } });
+  assert.deepStrictEqual(api.calls[0], { filters: { status: 'RELEASING', sort: '-popularity', genre_all: 'Action' }, skip: 37 });
+  assert.deepStrictEqual(res.metas.map(m => m.id), ['miruro:s37']);
+});
+
+test('catalog ignores unknown genres and routes search only to the search catalog', async () => {
+  const api = fakeApi();
+  const handler = new CatalogHandler(api, logger, config);
+  await handler.handle({ id: 'miruro_popular', extra: { genre: 'Hentai' } });
+  assert.deepStrictEqual(api.calls[0].filters, { sort: '-popularity' });
+  await handler.handle({ id: 'miruro_popular', extra: { search: ' naruto ' } });
+  assert.deepStrictEqual(api.calls[1].filters, { q: 'naruto', sort: '-popularity', is_adult: false });
+  const none = await handler.handle({ id: 'miruro_movies', extra: { search: 'naruto' } });
+  assert.deepStrictEqual(none.metas, []);
+  assert.strictEqual(api.calls.length, 2);
+});
+
+test('trending paginates locally', async () => {
+  const handler = new CatalogHandler(fakeApi(), logger, config);
+  const res = await handler.handle({ id: 'miruro_trending', extra: { skip: '30' } });
+  assert.deepStrictEqual(res.metas.map(m => m.id), Array.from({ length: 10 }, (_, i) => `miruro:t${30 + i}`));
+});
+
+test('unknown catalog and upstream errors return empty lists', async () => {
+  const handler = new CatalogHandler({ listAnimeWindow: async () => { throw new Error('boom'); } }, logger, config);
+  assert.deepStrictEqual(await handler.handle({ id: 'nope', extra: {} }), { metas: [] });
+  assert.deepStrictEqual(await handler.handle({ id: 'miruro_popular', extra: {} }), { metas: [] });
+});
+
+test('stream handler resolves ids and honours the audio config', async () => {
+  const seen = [];
+  const api = {
+    async getPlayback(id, ep) {
+      seen.push([id, ep]);
+      return { tracks: [
+        { track: 'sub', providers: [{ provider: 'icarus', servers: [{ server: 's', headers: {}, streams: [{ url: 'https://h/a.m3u8' }] }] }] },
+        { track: 'dub', providers: [{ provider: 'icarus', servers: [{ server: 's', headers: {}, streams: [{ url: 'https://h/b.m3u8' }] }] }] }
+      ] };
+    },
+    async getAnime() { return { episode_duration_minutes: 100 }; }
+  };
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
+  const PlaybackService = require('../lib/services/playback_service');
+  const playback = new PlaybackService({ api, proxy, logger });
+  const resolver = { resolve: async () => ({ id: 'movieId', episode: 1 }) };
+  const handler = new StreamHandler({ api, logger, config, proxy, playback, resolver });
+  const res = await handler.handle({ type: 'movie', id: 'tt5', config: { audio: 'dub' } });
+  assert.deepStrictEqual(seen[0], ['movieId', 1]);
+  assert.deepStrictEqual(res.streams.map(s => s.name), ['Miruro\nDub']);
+  assert.ok(res.cacheMaxAge <= 600);
+});

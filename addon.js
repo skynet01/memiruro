@@ -1,0 +1,122 @@
+/**
+ * Miruro Stremio addon: manifest + handler wiring.
+ */
+
+const crypto = require('crypto');
+const { addonBuilder } = require('stremio-addon-sdk');
+
+const config = require('./lib/config');
+const logger = require('./lib/logger');
+const constants = require('./lib/constants');
+const MiruroApiClient = require('./lib/clients/miruro_api_client');
+const HlsProxy = require('./lib/services/hls_proxy');
+const IdResolver = require('./lib/services/id_resolver');
+const PlaybackService = require('./lib/services/playback_service');
+const { cacheWrap } = require('./lib/cache');
+const { CatalogHandler, MetaHandler, StreamHandler } = require('./lib/handlers');
+
+let proxySecret = config.streams.proxySecret;
+if (!proxySecret) {
+  proxySecret = crypto.randomBytes(32).toString('hex');
+  logger.warn('HLS_PROXY_SECRET not set; using a random secret. Stream URLs handed out before a restart will stop working.');
+}
+
+const apiClient = new MiruroApiClient(config, logger);
+const hlsProxy = new HlsProxy({
+  secret: proxySecret,
+  baseUrl: config.getPublicUrl,
+  ttlSeconds: config.streams.proxyTtlSeconds,
+  logger
+});
+
+const catalogHandler = new CatalogHandler(apiClient, logger, config);
+const metaHandler = new MetaHandler(apiClient, logger, config);
+const idResolver = new IdResolver({
+  api: apiClient,
+  cacheWrap,
+  fetchJson: IdResolver.createFetchJson(logger),
+  logger,
+  ttl: { hit: config.cache.ttl.idMapHit, miss: config.cache.ttl.idMapMiss }
+});
+const playbackService = new PlaybackService({
+  api: apiClient,
+  proxy: hlsProxy,
+  logger,
+  excludedProviders: config.streams.excludedProviders
+});
+const streamHandler = new StreamHandler({
+  api: apiClient,
+  logger,
+  config,
+  proxy: hlsProxy,
+  playback: playbackService,
+  resolver: idResolver
+});
+
+function catalogExtra(catalog) {
+  const extra = [];
+  if (catalog.search) extra.push({ name: 'search', isRequired: false });
+  if (catalog.genre) extra.push({ name: 'genre', isRequired: false, options: constants.GENRES });
+  extra.push({ name: 'skip', isRequired: false });
+  return extra;
+}
+
+const manifest = {
+  id: config.addon.id,
+  version: config.addon.version,
+  name: config.addon.name,
+  description: config.addon.description,
+  logo: config.buildFullUrl(config.addon.logo),
+  background: config.buildFullUrl(config.addon.background),
+  types: [constants.CONTENT_TYPE, 'series', 'movie'],
+  resources: [
+    'catalog',
+    { name: 'meta', types: [constants.CONTENT_TYPE], idPrefixes: [constants.ID_PREFIX] },
+    // Streams also answer for titles opened from Cinemeta (tt) and anime
+    // metadata addons (kitsu:, mal:, anilist:).
+    { name: 'stream', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes }
+  ],
+  catalogs: constants.CATALOGS.map(catalog => ({
+    type: constants.CONTENT_TYPE,
+    id: catalog.id,
+    name: catalog.name,
+    extra: catalogExtra(catalog)
+  })),
+  behaviorHints: {
+    configurable: true,
+    configurationRequired: false
+  },
+  config: [
+    {
+      key: 'audio',
+      title: 'Audio',
+      type: 'select',
+      options: ['all', 'sub', 'dub'],
+      default: 'all'
+    }
+  ]
+};
+
+const builder = new addonBuilder(manifest);
+builder.defineCatalogHandler(args => catalogHandler.handle(args));
+builder.defineMetaHandler(args => metaHandler.handle(args));
+builder.defineStreamHandler(args => streamHandler.handle(args));
+
+// PUBLIC_URL can contain the access token as a path prefix; log the origin only.
+function publicOrigin() {
+  try { return new URL(config.getPublicUrl()).origin; } catch (_) { return 'invalid PUBLIC_URL'; }
+}
+
+logger.info('Addon initialized', {
+  id: manifest.id,
+  version: manifest.version,
+  publicOrigin: config.server.publicUrl ? publicOrigin() : 'not set (using 127.0.0.1)',
+  cache: config.cache.enabled ? (config.cache.redisUrl ? 'memory + redis' : 'memory') : 'disabled',
+  upstream: `${config.api.maxConcurrent} concurrent, ${config.api.minIntervalMs}ms gap, mirrors: ${config.api.mirrors.length}`
+});
+
+module.exports = builder.getInterface();
+module.exports.apiClient = apiClient;
+module.exports.hlsProxy = hlsProxy;
+module.exports.playbackService = playbackService;
+module.exports.publicOrigin = publicOrigin;

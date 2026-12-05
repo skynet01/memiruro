@@ -1,0 +1,30 @@
+# Local / standalone deployment. On Oracle the service joins the shared
+# /opt/usenet-stack compose and its `redis` service instead.
+services:
+  miruro-addon:
+    build: .
+    ports:
+      - "127.0.0.1:61328:61328"
+    environment:
+      - PUBLIC_URL=${PUBLIC_URL:-http://127.0.0.1:61328}
+      - HLS_PROXY_SECRET=${HLS_PROXY_SECRET:?set HLS_PROXY_SECRET}
+      - LOG_LEVEL=info
+      - CACHE_REDIS_URL=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 128m --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped

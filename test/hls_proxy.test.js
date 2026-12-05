@@ -1,0 +1,132 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const HlsProxy = require('../lib/services/hls_proxy');
+const { isPrivateAddress, assertPublicUrl } = HlsProxy;
+
+const allowAll = async url => new URL(url);
+function makeProxy(fetch) {
+  return new HlsProxy({ secret: 's3cret', baseUrl: () => 'https://ai.example.com/miruro/tok', ttlSeconds: 3600, fetch, assertPublicUrl: allowAll, logger: { warn() {}, debug() {} } });
+}
+const proxy = makeProxy();
+const tokenOf = url => url.split('/hls/')[1].split('/')[0];
+
+test('sign/verify round-trips url, headers and kind', () => {
+  const v = proxy.verify(proxy.sign('https://cdn.example/a/master.m3u8', { Referer: 'https://ref.example/', Origin: 'https://ref.example' }, undefined, 'playlist'));
+  assert.strictEqual(v.url, 'https://cdn.example/a/master.m3u8');
+  assert.strictEqual(v.kind, 'p');
+  assert.deepStrictEqual(v.headers, { Referer: 'https://ref.example/', Origin: 'https://ref.example' });
+});
+
+test('verify rejects tampered, foreign-secret and expired tokens', () => {
+  const token = proxy.sign('https://cdn.example/x.m3u8', {});
+  const [, sig] = token.split('.');
+  const forged = Buffer.from(JSON.stringify({ u: 'https://evil.example/', k: 's', x: 9999999999 })).toString('base64url');
+  assert.strictEqual(proxy.verify(`${forged}.${sig}`), null);
+  const other = new HlsProxy({ secret: 'other', baseUrl: () => '', ttlSeconds: 60 });
+  assert.strictEqual(other.verify(token), null);
+  assert.strictEqual(proxy.verify(proxy.sign('https://cdn.example/x', {}, Math.floor(Date.now() / 1000) - 5)), null);
+});
+
+test('rewritePlaylist signs children with the right kinds', () => {
+  const body = [
+    '#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=AUDIO,URI="audio/eng.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=1',
+    'v/playlist',
+    '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"',
+    '#EXTINF:6.0,',
+    '//other.example/seg001.jpg'
+  ].join('\n');
+  const out = proxy.rewritePlaylist(body, 'https://cdn.example/m/index.m3u8', { Referer: 'https://ref/' }, 9999999999);
+  const tokens = [...out.matchAll(/\/hls\/([^/"]+)\//g)].map(m => proxy.verify(m[1]));
+  assert.deepStrictEqual(tokens.map(t => [t.url, t.kind]), [
+    ['https://cdn.example/m/audio/eng.m3u8', 'p'],
+    ['https://cdn.example/m/v/playlist', 'p'],
+    ['https://cdn.example/m/key.bin', 'm'],
+    ['https://other.example/seg001.jpg', 'm']
+  ]);
+  assert.ok(tokens.every(t => t.headers.Referer === 'https://ref/'));
+});
+
+test('private and loopback addresses are refused', async () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:127.0.0.1']) {
+    assert.ok(isPrivateAddress(ip), ip);
+  }
+  assert.ok(!isPrivateAddress('104.21.6.30'));
+  await assert.rejects(assertPublicUrl('http://127.0.0.1:6379/'), /not allowed/);
+  await assert.rejects(assertPublicUrl('http://localhost/'), /not allowed/);
+  await assert.rejects(assertPublicUrl('file:///etc/passwd'), /scheme/);
+});
+
+const express = require('express');
+
+async function serve(p, run) {
+  const app = express();
+  app.get('/hls/:token/:name', p.middleware());
+  const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  try {
+    return await run(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    server.close();
+  }
+}
+
+test('the signed kind decides handling; the file name is ignored', async () => {
+  const p = makeProxy(async () => new Response('binary-bytes', { status: 200, headers: { 'content-type': 'image/jpeg' } }));
+  const token = p.sign('https://cdn.example/seg.jpg', {}, undefined, 'media');
+  await serve(p, async (base) => {
+    // Asking for "sub.vtt" on a media token must not turn it into subtitle text.
+    const res = await fetch(`${base}/hls/${token}/sub.vtt`);
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get('content-type'), 'video/mp2t');
+    assert.strictEqual(await res.text(), 'binary-bytes');
+  });
+});
+
+test('ranges pass through, and 416 is forwarded with its Content-Range', async () => {
+  const p = makeProxy(async (url, init) => (init.headers.Range === 'bytes=900-'
+    ? new Response(null, { status: 416, headers: { 'content-range': 'bytes */500' } })
+    : new Response('ab', { status: 206, headers: { 'content-range': 'bytes 0-1/500', 'content-length': '2' } })));
+  const token = p.sign('https://cdn.example/seg', {}, undefined, 'media');
+  await serve(p, async (base) => {
+    const ok = await fetch(`${base}/hls/${token}/media`, { headers: { Range: 'bytes=0-1' } });
+    assert.strictEqual(ok.status, 206);
+    assert.strictEqual(await ok.text(), 'ab');
+    const bad = await fetch(`${base}/hls/${token}/media`, { headers: { Range: 'bytes=900-' } });
+    assert.strictEqual(bad.status, 416);
+    assert.strictEqual(bad.headers.get('content-range'), 'bytes */500');
+  });
+});
+
+test('playlists are rewritten; subtitles disguised as images come back as text', async () => {
+  const p = makeProxy(async (url) => (url.endsWith('.m3u8')
+    ? new Response('#EXTM3U\n#EXTINF:6,\nseg0.ts\n', { status: 200 })
+    : new Response('[Script Info]\nTitle: x', { status: 200, headers: { 'content-type': 'image/jpeg' } })));
+  await serve(p, async (base) => {
+    const pl = await (await fetch(`${base}/hls/${p.sign('https://cdn.example/a.m3u8', {}, undefined, 'playlist')}/x`)).text();
+    assert.match(pl, /https:\/\/ai\.example\.com\/miruro\/tok\/hls\/[^/]+\/seg\.ts/);
+    const sub = await fetch(`${base}/hls/${p.sign('https://cdn.example/s.jpeg', {}, undefined, 'subtitle-ass')}/sub.ass`);
+    assert.strictEqual(sub.headers.get('content-type'), 'text/x-ssa; charset=utf-8');
+  });
+});
+
+test('redirects to private addresses are refused', async () => {
+  const p = new HlsProxy({
+    secret: 'x', baseUrl: () => '', ttlSeconds: 60, logger: { warn() {} },
+    fetch: async () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:6379/' } }),
+    assertPublicUrl: async (url) => { if (url.includes('127.0.0.1')) throw new HlsProxy.ProxyError(403, 'Upstream address not allowed'); return new URL(url); }
+  });
+  await serve(p, async (base) => {
+    const res = await fetch(`${base}/hls/${p.sign('https://cdn.example/a.m3u8', {}, undefined, 'playlist')}/x`);
+    assert.strictEqual(res.status, 403);
+  });
+});
+
+test('playlist bodies over the size cap fail cleanly', async () => {
+  const huge = '#EXTM3U\n' + 'x'.repeat(6 * 1024 * 1024);
+  const p = makeProxy(async () => new Response(huge, { status: 200 }));
+  await serve(p, async (base) => {
+    const res = await fetch(`${base}/hls/${p.sign('https://cdn.example/a.m3u8', {}, undefined, 'playlist')}/x`);
+    assert.strictEqual(res.status, 502);
+  });
+});

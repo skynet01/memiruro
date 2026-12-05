@@ -1,0 +1,181 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const zlib = require('zlib');
+
+process.env.CACHE_ENABLED = 'false';
+process.env.LOG_LEVEL = 'silent';
+const config = require('../lib/config');
+const MiruroApiClient = require('../lib/clients/miruro_api_client');
+const { decodePayload, buildQuery, PoliteQueue, MiruroApiError } = MiruroApiClient;
+
+const logger = { debug() {}, info() {}, warn() {}, error() {} };
+const noCache = (key, ttl, fn) => fn();
+
+function encode(obj) {
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(obj)));
+  const k = Buffer.from('miruro/catalog');
+  return Buffer.from(gz.map((b, i) => b ^ k[i % k.length]));
+}
+
+function response(status, obj, extraHeaders = {}) {
+  const body = status === 200 ? encode(obj) : Buffer.from(JSON.stringify(obj));
+  return {
+    status,
+    headers: { 'content-type': status === 200 ? 'application/octet-stream' : 'application/problem+json', ...extraHeaders },
+    body
+  };
+}
+
+test('decodePayload reverses XOR + gzip', async () => {
+  assert.deepStrictEqual(await decodePayload(encode({ a: [1, 2] }), 'miruro/catalog'), { a: [1, 2] });
+});
+
+test('buildQuery skips empty values and comma-joins arrays', () => {
+  assert.strictEqual(buildQuery({ q: '', sort: '-score', genre_all: ['Action', 'Comedy'], cursor: undefined, limit: 15 }),
+    'sort=-score&genre_all=Action%2CComedy&limit=15');
+});
+
+test('listAnimePage walks cursors and always sends limit=15', async () => {
+  const urls = [];
+  const fetch = async (url) => {
+    urls.push(url);
+    const cursor = new URL(url).searchParams.get('cursor');
+    if (!cursor) return response(200, { data: [{ id: 'a' }], has_more: true, next_cursor: 'c1' });
+    if (cursor === 'c1') return response(200, { data: [{ id: 'b' }], has_more: true, next_cursor: 'c2' });
+    return response(200, { data: [{ id: 'c' }], has_more: false, next_cursor: null });
+  };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
+  const page = await client.listAnimePage({ sort: '-popularity' }, 2);
+  assert.deepStrictEqual(page.data.map(x => x.id), ['c']);
+  assert.strictEqual(urls.length, 3);
+  for (const u of urls) assert.strictEqual(new URL(u).searchParams.get('limit'), '15');
+  const past = await client.listAnimePage({ sort: '-popularity' }, 3);
+  assert.deepStrictEqual(past.data, []);
+});
+
+test('request retries 503 then succeeds, but not 400', async () => {
+  let calls = 0;
+  const flaky = async () => (++calls === 1 ? response(503, { detail: 'busy' }) : response(200, { ok: true }));
+  const client = new MiruroApiClient(config, logger, { fetch: flaky, cacheWrap: noCache, sleep: async () => {} });
+  assert.deepStrictEqual(await client.request('v1/anime', { limit: 15 }), { ok: true });
+  assert.strictEqual(calls, 2);
+
+  let badCalls = 0;
+  const bad = async () => { badCalls++; return response(400, { detail: 'Unsupported catalog request.' }); };
+  const client2 = new MiruroApiClient(config, logger, { fetch: bad, cacheWrap: noCache, sleep: async () => {} });
+  await assert.rejects(client2.request('v1/anime'), (err) => err instanceof MiruroApiError && err.status === 400);
+  assert.strictEqual(badCalls, 1);
+});
+
+test('PoliteQueue caps concurrency and spaces starts', async () => {
+  const queue = new PoliteQueue({ maxConcurrent: 2, minIntervalMs: 30 });
+  let active = 0;
+  let peak = 0;
+  const starts = [];
+  const task = () => new Promise((resolve) => {
+    active++; peak = Math.max(peak, active); starts.push(Date.now());
+    setTimeout(() => { active--; resolve(); }, 20);
+  });
+  await Promise.all(Array.from({ length: 5 }, () => queue.run(task)));
+  assert.ok(peak <= 2, `peak ${peak}`);
+  for (let i = 1; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 25, `gap ${starts[i] - starts[i - 1]}`);
+});
+
+test('fails over to the next mirror on network errors and remembers the bad one', async () => {
+  const hits = [];
+  const fetch = async (url) => {
+    const origin = new URL(url).origin;
+    hits.push(origin);
+    if (origin === 'https://www.miruro.tv') throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    return response(200, { data: [] });
+  };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
+  await client.request('v1/anime', { limit: 15 });
+  await client.request('v1/anime', { limit: 15, sort: 'x' });
+  assert.deepStrictEqual(hits, ['https://www.miruro.tv', 'https://www.miruro.to', 'https://www.miruro.to']);
+});
+
+test('cloudflare block fails over; 400 does not and is remembered', async () => {
+  let calls = 0;
+  const fetch = async (url) => {
+    calls++;
+    if (new URL(url).origin === 'https://www.miruro.tv') {
+      return { status: 403, headers: { 'content-type': 'text/html' }, body: Buffer.from('<title>Attention Required! | Cloudflare</title>') };
+    }
+    return response(400, { detail: 'Unsupported catalog request.' });
+  };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
+  await assert.rejects(client.request('v1/anime', { limit: 99 }), (e) => e.status === 400);
+  assert.strictEqual(calls, 2);
+  await assert.rejects(client.request('v1/anime', { limit: 99 }), (e) => e.status === 400);
+  assert.strictEqual(calls, 2, 'second call served from failure memory');
+});
+
+test('listAnimeWindow returns exact item offsets across pages', async () => {
+  const pages = [0, 1, 2].map(p => Array.from({ length: 15 }, (_, i) => ({ id: `i${p * 15 + i}` })));
+  const fetch = async (url) => {
+    const cursor = new URL(url).searchParams.get('cursor');
+    const p = cursor ? Number(cursor) : 0;
+    return response(200, { data: pages[p], has_more: p < 2, next_cursor: p < 2 ? String(p + 1) : null });
+  };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
+  assert.deepStrictEqual((await client.listAnimeWindow({ sort: 'x' }, 10)).map(x => x.id), Array.from({ length: 15 }, (_, i) => `i${10 + i}`));
+  assert.deepStrictEqual((await client.listAnimeWindow({ sort: 'x' }, 40)).map(x => x.id), ['i40', 'i41', 'i42', 'i43', 'i44']);
+  assert.deepStrictEqual(await client.listAnimeWindow({ sort: 'x' }, 100), []);
+});
+
+test('mirrors are ordered by measured latency', () => {
+  const client = new MiruroApiClient(config, logger, { fetch: async () => {}, cacheWrap: noCache });
+  client._recordLatency('https://www.miruro.cx', 50);
+  client._recordLatency('https://www.miruro.tv', 300);
+  assert.deepStrictEqual(client._mirrorOrder().slice(0, 2), ['https://www.miruro.cx', 'https://www.miruro.tv']);
+});
+
+test('when every mirror is cooling down only one recovery probe is sent', async () => {
+  let calls = 0;
+  const fetch = async () => { calls++; throw new Error('ECONNRESET'); };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
+  await assert.rejects(client.request('v1/anime', { a: 1 }));
+  assert.strictEqual(calls, 4);
+  await assert.rejects(client.request('v1/anime', { a: 2 }));
+  assert.strictEqual(calls, 5, 'all mirrors down: a new query probes one mirror only');
+  await assert.rejects(client.request('v1/anime', { a: 3 }), /cooling down/);
+  assert.strictEqual(calls, 5, 'further queries fail fast until the next recovery window');
+});
+
+test('queue rejects work beyond its waiting cap', async () => {
+  const queue = new PoliteQueue({ maxConcurrent: 1, minIntervalMs: 0, maxWaiting: 2 });
+  const slow = () => new Promise(r => setTimeout(r, 20));
+  const runs = [queue.run(slow), queue.run(slow), queue.run(slow), queue.run(slow)];
+  const results = await Promise.allSettled(runs);
+  assert.strictEqual(results.filter(r => r.status === 'rejected').length, 1);
+});
+
+test('http2Get rejects truncated and oversized bodies', async () => {
+  const http2 = require('http2');
+  const { http2Get } = MiruroApiClient;
+  const server = http2.createServer();
+  server.on('stream', (stream, headers) => {
+    if (headers[':path'] === '/big') {
+      stream.respond({ ':status': 200 });
+      stream.end(Buffer.alloc(2048));
+    } else if (headers[':path'] === '/short') {
+      stream.respond({ ':status': 200, 'content-length': '100' });
+      stream.end('{"partial":');
+    } else {
+      // Partial body, then the server stalls.
+      stream.respond({ ':status': 200 });
+      stream.write('{"partial":');
+    }
+  });
+  server.on('session', s => s.on('error', () => {}));
+  await new Promise(r => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await assert.rejects(http2Get(`${base}/big`, { maxBytes: 1024 }), /over 1024 bytes/);
+    await assert.rejects(http2Get(`${base}/short`, { timeoutMs: 2000 }), /truncated|PROTOCOL_ERROR/);
+    await assert.rejects(http2Get(`${base}/stall`, { timeoutMs: 200 }), /timeout/);
+  } finally {
+    server.close();
+  }
+});

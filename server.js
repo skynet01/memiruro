@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+
+/**
+ * Miruro Stremio addon server: Stremio routes, configure page, signed HLS proxy.
+ *
+ * Path prefixes (e.g. example.com/miruro/<token>/) are handled by the
+ * reverse proxy stripping the prefix; set PUBLIC_URL to the full public base
+ * including the prefix so absolute URLs (images, /hls) are correct. Every
+ * redirect here is relative so it survives the prefix.
+ */
+
+const express = require('express');
+const path = require('path');
+const { getRouter } = require('stremio-addon-sdk');
+
+const config = require('./lib/config');
+const logger = require('./lib/logger');
+const addonInterface = require('./addon');
+const landingHtml = require('./lib/templates/landing_template');
+const {
+  createGeneralRateLimiter,
+  createHlsProxyRateLimiter,
+  createGeneralSlowDown
+} = require('./lib/middleware/rate_limit_middleware');
+
+process.on('unhandledRejection', (reason) => {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  if (/Socket closed|Redis/i.test(message)) {
+    logger.warn('Unhandled Redis error (non-fatal)', { error: message });
+    return;
+  }
+  logger.error('Unhandled promise rejection', { reason: message });
+});
+
+// Config JSON sits in the first path segment and /hls tokens are long; keep both out of logs.
+function redactPath(p) {
+  return String(p)
+    .replace(/^\/(%7[bB]|\{)[^/]*/, '/<config>')
+    .replace(/^\/(hls|play)\/[^/]+/, '/$1/<token>');
+}
+
+function requestLogger(req, res, next) {
+  const start = Date.now();
+  res.on('finish', () => {
+    const line = `${req.method} ${redactPath(req.path)} - ${res.statusCode}`;
+    const meta = { duration: `${Date.now() - start}ms` };
+    if (res.statusCode >= 500) logger.error(line, meta);
+    else if (res.statusCode >= 400) logger.warn(line, meta);
+    else if (req.path.startsWith('/hls/')) logger.debug(line, meta);
+    else if (req.path.startsWith('/play/')) logger.info(line, meta);
+    else logger.info(line, meta);
+  });
+  next();
+}
+
+/** GET /play/:token/:name - pick the fastest working source, serve its master playlist. */
+function playRoute({ hlsProxy, playbackService }) {
+  return async (req, res) => {
+    const payload = hlsProxy.verifyPayload(req.params.token);
+    if (!payload || typeof payload.a !== 'string' || !Number.isSafeInteger(payload.e)) {
+      res.status(403).json({ error: 'Invalid or expired stream token' });
+      return;
+    }
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const playlist = await playbackService.resolve(payload);
+      res.status(200).type('application/vnd.apple.mpegurl').end(playlist);
+    } catch (err) {
+      const status = Number.isInteger(err.status) ? err.status : 502;
+      logger.warn('Playback selection failed', { id: payload.a, episode: payload.e, option: payload.t, error: err.message });
+      if (!res.headersSent) res.status(status).json({ error: err.message });
+    }
+  };
+}
+
+function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  // Trust only local/private hops (nginx on the host, Docker bridge) so clients cannot spoof X-Forwarded-For.
+  app.set('trust proxy', process.env.TRUST_PROXY === 'false' ? false : (process.env.TRUST_PROXY || 'loopback, linklocal, uniquelocal'));
+  app.use(requestLogger);
+
+  // The HLS proxy gets its own high ceiling (one request per segment) and is
+  // excluded from the general limiter/slow-down, or playback would stall.
+  const hlsLimiter = config.rateLimit.enabled ? createHlsProxyRateLimiter() : null;
+  if (hlsLimiter) {
+    app.use('/hls', hlsLimiter);
+    app.use('/play', hlsLimiter);
+  }
+  app.get('/hls/:token/:name', addonInterface.hlsProxy.middleware());
+  app.get('/play/:token/:name', playRoute(addonInterface));
+  app.options(['/hls/:token/:name', '/play/:token/:name'], (req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Range');
+    res.sendStatus(204);
+  });
+
+  if (config.slowDown.enabled) app.use(createGeneralSlowDown());
+  if (config.rateLimit.enabled) app.use(createGeneralRateLimiter());
+  if (config.rateLimit.enabled || config.slowDown.enabled) {
+    logger.info('Rate limiting enabled', {
+      general: `${config.rateLimit.general.max} req / ${config.rateLimit.general.windowMs / 1000}s`,
+      hls: `${config.rateLimit.hlsProxy.max} req / ${config.rateLimit.hlsProxy.windowMs / 1000}s`,
+    });
+  }
+
+  const html = landingHtml(addonInterface.manifest);
+  const sendLanding = (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end(html);
+  };
+  app.get('/', sendLanding);
+  app.get('/configure', sendLanding);
+  app.get('/:config/configure', sendLanding);
+
+  app.get('/health', (req, res) => res.json({ ok: true, version: addonInterface.manifest.version }));
+
+  app.use('/images', express.static(path.join(__dirname, 'public', 'images'), { maxAge: '7d' }));
+  app.use(getRouter(addonInterface));
+
+  return app;
+}
+
+if (require.main === module) {
+  const app = createApp();
+  const server = app.listen(config.server.port, () => {
+    const port = server.address().port;
+    logger.info(`Miruro addon listening on http://127.0.0.1:${port}/manifest.json`);
+    logger.info(`Public origin: ${addonInterface.publicOrigin()}`);
+    addonInterface.apiClient.startMirrorProbes();
+  });
+  server.on('error', (err) => {
+    logger.error('Server error', { error: err.message });
+    process.exit(1);
+  });
+}
+
+module.exports = { createApp, redactPath };
