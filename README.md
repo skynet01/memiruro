@@ -1,6 +1,6 @@
 # Miruro Stremio Addon
 
-Version 1.0.0. See [CHANGELOG.md](CHANGELOG.md).
+Version 1.0.1. See [CHANGELOG.md](CHANGELOG.md).
 
 A self-hosted Stremio addon for [Miruro](https://www.miruro.tv): anime shelves, search, genre filters, episode metadata cross-linked to AniList and MyAnimeList, and HLS playback with Original and Dub options.
 
@@ -18,9 +18,9 @@ Opening an episode shows up to three entries:
 - **Original + Subs**: Japanese audio with selectable subtitle tracks (often 20+ languages).
 - **Dub**: English dub.
 
-Each entry points at this server's `/play` route. When you click it, the server takes that option's sources for the episode, probes up to four in parallel all the way to a real media byte (master playlist, variant playlist, first 1 KB of a segment) and plays whichever answers first. If a batch fails it tries the next one; if every source fails it refetches the episode's sources once, since upstream tokens expire. The winner is remembered for ten minutes, so a repeat click is instant, and failed sources are skipped for ten minutes.
+Each entry points at this server's `/play` route. When you click it, the server takes that option's sources for the episode, probes up to four in parallel all the way to a real media byte (master playlist, variant playlist, first 1 KB of a segment) and plays whichever answers first. If a batch fails it tries the next one; if every source fails it refetches the episode's sources once, since upstream tokens expire. Selection uses sources fetched within the last minute, because some providers' URLs expire about 90 seconds after issue. The winner is remembered for ten minutes and re-probed end to end on the next click. Sources that refuse (403/404/410) are skipped for ten minutes, ones that time out for one minute, and if every source is marked bad they are probed again anyway. Each probe has an 8 second deadline covering headers and bodies; a whole selection is capped at 40 seconds.
 
-Stream hosts need a provider-specific `Referer`/`Origin` on every playlist, segment and subtitle, which most Stremio players can't send. So playback goes through the signed `/hls` proxy: each URL carries an HMAC-signed token (target, headers, resource kind, expiry), playlists are rewritten so child URLs are signed too, and byte ranges pass through. The proxy only fetches URLs the addon minted or found in a playlist it fetched, and refuses any hop (including redirects) that resolves to a private or loopback address. All video bandwidth flows through the server.
+Stream hosts need a provider-specific `Referer`/`Origin` on every playlist, segment and subtitle, which most Stremio players can't send. So playback goes through the signed `/hls` proxy: each URL carries an HMAC-signed token (target, headers, resource kind, expiry), playlists are rewritten so child URLs are signed too, and byte ranges pass through. The proxy only fetches URLs the addon minted or found in a playlist it fetched, and refuses any hop (including redirects) that resolves to a private or loopback address; the check runs inside the connection's DNS lookup, so DNS rebinding can't bypass it. Only media content types are passed through, with `nosniff` and a sandbox CSP. Signed URLs last 24 hours. All video bandwidth flows through the server.
 
 The `kickassanime` provider is excluded by default because its segment host rejects non-browser clients.
 
@@ -48,7 +48,7 @@ The addon calls the same `/api/v1` endpoints the website uses:
 - The API rejects any query shape or page size the website doesn't send. `limit=15` works for every list filter; seasonal trending uses `limit=200`; ID lookups use `limit=100`. Pages are cursor-linked, so paging walks cached pages and returns exactly the requested item window.
 - The official mirrors on [status.miruro.com](https://status.miruro.com/status/miruro) (`miruro.tv`, `.to`, `.cx`, `.bz`) share one backend. They are ranked by latency (a tiny `/health` probe every ten minutes plus real request timings). A mirror that errors, times out or gets blocked cools down for five minutes; when all of them are cooling down, requests fail fast with one recovery probe.
 
-Load on Miruro stays low: two requests in flight, 250 ms between starts, at most 200 waiting, a two-level cache (memory plus optional Redis) that shares one fetch between concurrent callers, and a two-minute memory of failed requests. Empty results are never cached.
+Load on Miruro stays low: two requests in flight, 250 ms between starts, at most 200 waiting, a two-level cache (a 500-entry memory cache swept every minute, plus optional Redis behind a circuit breaker) that shares one fetch between concurrent callers, and a two-minute memory of failed requests. Empty results are never cached.
 
 ## Running
 

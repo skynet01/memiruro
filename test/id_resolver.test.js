@@ -104,3 +104,13 @@ test('metadata outages are not cached as "not anime"', async () => {
   await resolver.resolve('series', 'tt8:1:1');
   assert.strictEqual(attempts, 2);
 });
+
+test('Cinemeta season 0 (specials) never maps to regular episodes', async () => {
+  const { resolver } = setup({
+    cinemeta: { name: 'Solo', genres: ['Animation'], country: 'Japan' },
+    search: [{ id: 'only', format: 'TV', season_year: 2020, external_ids: { imdb: ['tt11'] } }],
+    episodes: { only: [{ episode_number: 2, aired_season_number: null, absolute_number: null }] }
+  });
+  assert.strictEqual(await resolver.resolve('series', 'tt11:0:2'), null);
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt11:1:2'), { id: 'only', episode: 2 });
+});

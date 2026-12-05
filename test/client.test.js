@@ -128,7 +128,7 @@ test('mirrors are ordered by measured latency', () => {
   const client = new MiruroApiClient(config, logger, { fetch: async () => {}, cacheWrap: noCache });
   client._recordLatency('https://www.miruro.cx', 50);
   client._recordLatency('https://www.miruro.tv', 300);
-  assert.deepStrictEqual(client._mirrorOrder().slice(0, 2), ['https://www.miruro.cx', 'https://www.miruro.tv']);
+  assert.deepStrictEqual(client._rankedHealthy().slice(0, 2), ['https://www.miruro.cx', 'https://www.miruro.tv']);
 });
 
 test('when every mirror is cooling down only one recovery probe is sent', async () => {
@@ -178,4 +178,38 @@ test('http2Get rejects truncated and oversized bodies', async () => {
   } finally {
     server.close();
   }
+});
+
+test('a failed health-probe round does not lock out recovery', async () => {
+  let up = false;
+  const fetch = async (url) => {
+    if (!up) throw new Error('ENETUNREACH');
+    return url.endsWith('/health') ? { status: 200, headers: {}, body: Buffer.from('{}') } : response(200, { ok: 1 });
+  };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
+  await client.probeMirrors();
+  assert.strictEqual(client.recoveryInFlight, false, 'probing must not claim the recovery lease');
+  up = true;
+  assert.deepStrictEqual(await client.request('v1/anime', { a: 9 }), { ok: 1 }, 'first real request recovers');
+});
+
+test('a failed /health does not cool down a mirror that is serving real traffic', async () => {
+  const fetch = async (url) => (url.endsWith('/health') ? (() => { throw new Error('challenge'); })() : response(200, { ok: 1 }));
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
+  await client.request('v1/anime', { a: 1 });
+  await client.probeMirrors();
+  assert.ok(client._rankedHealthy().includes('https://www.miruro.tv'));
+});
+
+test('catalog pages are keyed by cursor so a refreshed page 0 starts a new chain', async () => {
+  const keys = [];
+  const store = new Map();
+  const cache = async (key, ttl, fn) => { keys.push(key); if (!store.has(key)) store.set(key, await fn()); return store.get(key); };
+  const fetch = async (url) => {
+    const cursor = new URL(url).searchParams.get('cursor');
+    return response(200, { data: [{ id: cursor || 'first' }], has_more: true, next_cursor: `${cursor || 'c'}x` });
+  };
+  const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: cache, sleep: async () => {} });
+  await client.listAnimePage({ sort: 's' }, 2);
+  assert.deepStrictEqual(keys.filter(k => k.startsWith('list:')), ['list:sort=s:first', 'list:sort=s:cx', 'list:sort=s:cxx']);
 });

@@ -132,3 +132,40 @@ test('semaphore caps concurrent work and rejects excess waiters', async () => {
   sem.release();
   assert.strictEqual(sem.active, 0);
 });
+
+test('a probe whose playlist body stalls is abandoned at the probe deadline', async () => {
+  const fetch = async (url, init) => {
+    const host = new URL(url).host;
+    if (host === 'dub-slow') {
+      // headers, part of a playlist, then nothing
+      return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('#EXTM3U\n')); } }), { status: 200 });
+    }
+    return cdn().fetch(url, init);
+  };
+  const svc = service(async (url, init) => {
+    if (new URL(url).host === 'dub-fast') return new Response('nope', { status: 403 });
+    return fetch(url, init);
+  });
+  // AbortSignal.timeout timers are unref'd; in production the HTTP server keeps the loop alive.
+  const keepAlive = setInterval(() => {}, 1000);
+  const started = Date.now();
+  try {
+    await assert.rejects(svc.resolve({ a: 'stall', e: 1, t: 'dub' }), e => e.status === 404 || e.status === 504);
+  } finally {
+    clearInterval(keepAlive);
+  }
+  assert.ok(Date.now() - started < 30000, `took ${Date.now() - started}ms`);
+});
+
+test('when every source is marked bad they are probed again instead of 404ing', async () => {
+  const { fetch } = cdn();
+  const svc = service(fetch);
+  for (const s of flattenSources(playback)) svc.bad.set(`${s.track}|${s.provider}|${s.server}|${s.url}`, true);
+  const playlist = await svc.resolve({ a: 'x', e: 9, t: 'dub' });
+  assert.match(playlist, /#EXTM3U/);
+});
+
+test('only Referer and Origin are forwarded from upstream headers', () => {
+  const { pickHeaders } = PlaybackService;
+  assert.deepStrictEqual(pickHeaders({ Referer: 'r', Origin: 'o', Cookie: 'c', 'X-Evil': 'e' }), { Referer: 'r', Origin: 'o' });
+});

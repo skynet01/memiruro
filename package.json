@@ -1,10 +1,13 @@
 {
   "name": "stremio-addon-miruro",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Stremio addon for Miruro: anime catalogs, search, metadata and HLS streams",
   "main": "server.js",
   "private": true,
-  "repository": { "type": "git", "url": "https://github.com/skynet01/memiruro.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/skynet01/memiruro.git"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "LOG_LEVEL=debug node server.js",

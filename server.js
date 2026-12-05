@@ -17,6 +17,7 @@ const config = require('./lib/config');
 const logger = require('./lib/logger');
 const addonInterface = require('./addon');
 const landingHtml = require('./lib/templates/landing_template');
+const { setProxyHeaders } = require('./lib/services/hls_proxy');
 const {
   createGeneralRateLimiter,
   createHlsProxyRateLimiter,
@@ -61,8 +62,7 @@ function playRoute({ hlsProxy, playbackService }) {
       res.status(403).json({ error: 'Invalid or expired stream token' });
       return;
     }
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'no-store');
+    setProxyHeaders(res);
     try {
       const playlist = await playbackService.resolve(payload);
       res.status(200).type('application/vnd.apple.mpegurl').end(playlist);
@@ -134,6 +134,15 @@ if (require.main === module) {
     logger.error('Server error', { error: err.message });
     process.exit(1);
   });
+  // docker stop: stop accepting, let in-flight requests finish briefly, exit.
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.once(signal, () => {
+      logger.info(`${signal} received, shutting down`);
+      server.close(() => process.exit(0));
+      server.closeIdleConnections?.();
+      setTimeout(() => process.exit(0), 5000).unref();
+    });
+  }
 }
 
 module.exports = { createApp, redactPath };

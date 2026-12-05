@@ -130,3 +130,39 @@ test('playlist bodies over the size cap fail cleanly', async () => {
     assert.strictEqual(res.status, 502);
   });
 });
+
+test('non-media upstream content types are neutralised and sandboxed', async () => {
+  const p = makeProxy(async () => new Response('<script>alert(1)</script>', { status: 200, headers: { 'content-type': 'text/html' } }));
+  await serve(p, async (base) => {
+    const res = await fetch(`${base}/hls/${p.sign('https://cdn.example/x', {}, undefined, 'media')}/media`);
+    assert.strictEqual(res.headers.get('content-type'), 'video/mp2t');
+    assert.strictEqual(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(res.headers.get('content-security-policy'), /sandbox/);
+  });
+});
+
+test('malformed multi-byte signatures are rejected, not thrown', () => {
+  const token = proxy.sign('https://cdn.example/x', {});
+  const [body] = token.split('.');
+  assert.strictEqual(proxy.verify(`${body}.${'é'.repeat(32)}`), null);
+});
+
+test('HEAD does not download the body', async () => {
+  let pulled = 0;
+  const p = makeProxy(async () => new Response(new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(65536)); if (pulled > 50) c.close(); } }), { status: 200, headers: { 'content-type': 'video/mp2t' } }));
+  await serve(p, async (base) => {
+    const res = await fetch(`${base}/hls/${p.sign('https://cdn.example/x', {}, undefined, 'media')}/media`, { method: 'HEAD' });
+    assert.strictEqual(res.status, 200);
+  });
+  assert.ok(pulled < 5, `pulled ${pulled} chunks`);
+});
+
+test('child playlist tokens get a fresh lifetime', async () => {
+  const p = makeProxy(async () => new Response('#EXTM3U\n#EXTINF:6,\nseg0.ts\n', { status: 200 }));
+  const soon = Math.floor(Date.now() / 1000) + 30;
+  await serve(p, async (base) => {
+    const text = await (await fetch(`${base}/hls/${p.sign('https://cdn.example/a.m3u8', {}, soon, 'playlist')}/x`)).text();
+    const child = p.verify(text.match(/\/hls\/([^/]+)\//)[1]);
+    assert.ok(child.expiresAt > soon + 3000);
+  });
+});
