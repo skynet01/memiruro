@@ -25,6 +25,7 @@ const apiClient = new MiruroApiClient(config, logger);
 const hlsProxy = new HlsProxy({
   secret: proxySecret,
   baseUrl: config.getPublicUrl,
+  streamBaseUrl: () => config.server.streamUrl,
   ttlSeconds: config.streams.proxyTtlSeconds,
   logger
 });
@@ -87,13 +88,9 @@ const manifest = {
     configurationRequired: false
   },
   config: [
-    {
-      key: 'audio',
-      title: 'Audio',
-      type: 'select',
-      options: ['all', 'sub', 'dub'],
-      default: 'all'
-    }
+    { key: 'audio', title: 'Audio', type: 'select', options: ['all', 'sub', 'dub'], default: 'all' },
+    { key: 'route', title: 'Playback route', type: 'select', options: ['server', 'cloudflare', 'direct'], default: config.streams.defaultRoute },
+    { key: 'shelves', title: 'Shelves (comma-separated keys)', type: 'text', default: constants.CATALOGS.filter(c => c.defaultOn).map(c => c.key).join(',') }
   ]
 };
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 (2026-12-05)
+
+- Configure page: pick which shelves appear, the audio preference and the playback route. Only non-default choices go into the install URL.
+- Playback routes:
+  - **Through my server** (default when `STREAM_PUBLIC_URL` is set): video goes through the addon server on a DNS-only hostname, skipping Cloudflare.
+  - **Through my server, via Cloudflare**: the previous behaviour, now opt-in.
+  - **Direct**: the Stremio app fetches video straight from the source through its own streaming server (`behaviorHints.proxyHeaders`). The fastest working source and up to two backups are listed per option. Desktop, Android and Android TV apps only.
+- Removed the Dubbed shelf (every title already offers a Dub option) and the Upcoming shelf (nothing in it is playable). Recently Updated is off by default.
+
 ## 1.0.1 (2026-12-05)
 
 Fixes from an independent review.

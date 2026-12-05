@@ -169,3 +169,12 @@ test('only Referer and Origin are forwarded from upstream headers', () => {
   const { pickHeaders } = PlaybackService;
   assert.deepStrictEqual(pickHeaders({ Referer: 'r', Origin: 'o', Cookie: 'c', 'X-Evil': 'e' }), { Referer: 'r', Origin: 'o' });
 });
+
+test('rankDirect returns working sources fastest first, skipping broken ones', async () => {
+  const { fetch } = cdn({ broken: ['hard-broken'], delays: { 'hard-ok': 5 } });
+  const svc = service(fetch);
+  const ranked = await svc.rankDirect({ id: 'x', episode: 1, option: 'original' });
+  assert.deepStrictEqual(ranked.map(s => s.url), ['https://hard-ok/m.m3u8']);
+  const dub = await svc.rankDirect({ id: 'x', episode: 1, option: 'dub' });
+  assert.deepStrictEqual(dub.map(s => s.url).sort(), ['https://dub-fast/m.m3u8', 'https://dub-slow/m.m3u8']);
+});

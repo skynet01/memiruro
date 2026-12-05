@@ -1,14 +1,12 @@
 # Miruro Stremio Addon
 
-Version 1.0.1. See [CHANGELOG.md](CHANGELOG.md).
+Version 1.1.0. See [CHANGELOG.md](CHANGELOG.md).
 
 A self-hosted Stremio addon for [Miruro](https://www.miruro.tv): anime shelves, search, genre filters, episode metadata cross-linked to AniList and MyAnimeList, and HLS playback with Original and Dub options.
 
 ## Shelves
 
-All shelves use the `anime` type and appear under Discover. Every shelf except Trending has a genre filter. Search runs on Most Popular only, so one query gives one row.
-
-Trending, Most Popular, Top Rated, Newest, Airing Now, Recently Updated, Movies, Dubbed, Upcoming.
+All shelves use the `anime` type and appear under Discover. On by default: Trending, Most Popular, Top Rated, Newest, Airing Now and Movies. Recently Updated is available on the configure page. Every shelf except Trending has a genre filter; search runs on Most Popular, so one query gives one row.
 
 ## Playback
 
@@ -19,6 +17,18 @@ Opening an episode shows up to three entries:
 - **Dub**: English dub.
 
 Each entry points at this server's `/play` route. When you click it, the server takes that option's sources for the episode, probes up to four in parallel all the way to a real media byte (master playlist, variant playlist, first 1 KB of a segment) and plays whichever answers first. If a batch fails it tries the next one; if every source fails it refetches the episode's sources once, since upstream tokens expire. Selection uses sources fetched within the last minute, because some providers' URLs expire about 90 seconds after issue. The winner is remembered for ten minutes and re-probed end to end on the next click. Sources that refuse (403/404/410) are skipped for ten minutes, ones that time out for one minute, and if every source is marked bad they are probed again anyway. Each probe has an 8 second deadline covering headers and bodies; a whole selection is capped at 40 seconds.
+
+### Playback routes
+
+Chosen on the configure page:
+
+| Route | Video path | Works in | Source choice |
+| --- | --- | --- | --- |
+| Through my server (default with `STREAM_PUBLIC_URL`) | Addon server on a DNS-only host, no Cloudflare | Every Stremio app | Fastest on click, automatic fallback |
+| Through my server, via Cloudflare | Addon server behind `PUBLIC_URL` | Every Stremio app | Fastest on click, automatic fallback |
+| Direct | Source to your device, via Stremio's built-in streaming server and `behaviorHints.proxyHeaders` | Desktop, Android, Android TV | Fastest when the list opens, plus up to two backup entries |
+
+In Direct mode the stream list is cached for 60 seconds only, because some providers' URLs expire within minutes. Subtitles always go through the server (they need headers Stremio can't send, and they are tiny).
 
 Stream hosts need a provider-specific `Referer`/`Origin` on every playlist, segment and subtitle, which most Stremio players can't send. So playback goes through the signed `/hls` proxy: each URL carries an HMAC-signed token (target, headers, resource kind, expiry), playlists are rewritten so child URLs are signed too, and byte ranges pass through. The proxy only fetches URLs the addon minted or found in a playlist it fetched, and refuses any hop (including redirects) that resolves to a private or loopback address; the check runs inside the connection's DNS lookup, so DNS rebinding can't bypass it. Only media content types are passed through, with `nosniff` and a sandbox CSP. Signed URLs last 24 hours. All video bandwidth flows through the server.
 
@@ -65,9 +75,11 @@ npm install
 HLS_PROXY_SECRET=$(openssl rand -hex 32) npm start
 ```
 
-Install in Stremio from `http://<host>:61328/manifest.json`, or open `/configure` to pick the audio preference (everything, original only, dub only).
+Install in Stremio from `http://<host>:61328/manifest.json`, or open `/configure` to choose shelves, audio (everything, original only, dub only) and the playback route.
 
 Behind a reverse proxy with a path prefix (for example `https://example.com/miruro/<token>/`), strip the prefix in the proxy and set `PUBLIC_URL` to the full prefixed URL. Startup logs print only the origin, so the token stays out of logs.
+
+To keep video off a CDN like Cloudflare, add a DNS-only hostname that reaches the server directly, expose only `/play/` and `/hls/` on it (every URL there is signed), and set `STREAM_PUBLIC_URL` to it. Catalogs and metadata can stay behind the CDN.
 
 ## Configuration
 
@@ -76,6 +88,8 @@ Behind a reverse proxy with a path prefix (for example `https://example.com/miru
 | `PORT` | `61328` | Listen port |
 | `PUBLIC_URL` | `http://127.0.0.1:<port>` | Public base URL, including any path prefix |
 | `HLS_PROXY_SECRET` | random per start | Signs `/hls` and `/play` URLs; set it so URLs survive restarts |
+| `STREAM_PUBLIC_URL` | none | Second base for `/play` and `/hls` that skips Cloudflare (a DNS-only hostname to this server). Enables the "Through my server" route |
+| `DEFAULT_ROUTE` | `server` if `STREAM_PUBLIC_URL` is set, else `cloudflare` | Route used when the install URL doesn't choose one (`server`, `cloudflare`, `direct`) |
 | `EXCLUDED_PROVIDERS` | `kickassanime` | Comma-separated providers to skip |
 | `MIRURO_MIRRORS` | the four official mirrors | Comma-separated base URLs |
 | `MIRURO_MAX_CONCURRENT` | `2` | Upstream requests in flight |
@@ -92,4 +106,4 @@ npm test                      # unit tests
 npm run smoke -- <base-url>   # end-to-end gate against a running instance
 ```
 
-The smoke test checks every shelf (plus genre filter, page 2 and search), a poster, metadata and cross-links, and for each playback option: source selection time, the variant playlist, a ranged segment request (206 with bytes), the first subtitle and a repeat click. It then checks IMDb, Kitsu, MAL and AniList IDs, and that a non-anime IMDb title returns nothing.
+The smoke test checks the default shelves (plus genre filter, page 2 and search), a poster, metadata and cross-links, and for each playback option: source selection time, the variant playlist, a ranged segment request (206 with bytes), the first subtitle and a repeat click. It then checks the Cloudflare and Direct routes (Direct by fetching a segment straight from the source with the advertised headers), a custom shelf selection, IMDb, Kitsu, MAL and AniList IDs, and that a non-anime IMDb title returns nothing.

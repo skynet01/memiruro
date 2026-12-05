@@ -14,6 +14,7 @@ const path = require('path');
 const { getRouter } = require('stremio-addon-sdk');
 
 const config = require('./lib/config');
+const constants = require('./lib/constants');
 const logger = require('./lib/logger');
 const addonInterface = require('./addon');
 const landingHtml = require('./lib/templates/landing_template');
@@ -64,7 +65,7 @@ function playRoute({ hlsProxy, playbackService }) {
     }
     setProxyHeaders(res);
     try {
-      const playlist = await playbackService.resolve(payload);
+      const playlist = await playbackService.resolve(payload, hlsProxy.baseForHost(req.get('host')));
       res.status(200).type('application/vnd.apple.mpegurl').end(playlist);
     } catch (err) {
       const status = Number.isInteger(err.status) ? err.status : 502;
@@ -105,7 +106,13 @@ function createApp() {
     });
   }
 
-  const html = landingHtml(addonInterface.manifest);
+  const html = landingHtml(addonInterface.manifest, {
+    catalogs: constants.CATALOGS,
+    routes: {
+      server: !!config.server.streamUrl,
+      defaultRoute: config.streams.defaultRoute
+    }
+  });
   const sendLanding = (req, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end(html);
@@ -117,6 +124,22 @@ function createApp() {
   app.get('/health', (req, res) => res.json({ ok: true, version: addonInterface.manifest.version }));
 
   app.use('/images', express.static(path.join(__dirname, 'public', 'images'), { maxAge: '7d' }));
+
+  // Per-install manifest: only the shelves chosen on the configure page.
+  const sendManifest = (rawConfig) => (req, res) => {
+    const { shelves } = constants.parseUserConfig(rawConfig);
+    const keep = new Set(constants.CATALOGS.filter(c => shelves.includes(c.key)).map(c => c.id));
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'max-age=3600');
+    res.json({ ...addonInterface.manifest, catalogs: addonInterface.manifest.catalogs.filter(c => keep.has(c.id)) });
+  };
+  app.get('/manifest.json', (req, res) => sendManifest({})(req, res));
+  app.get('/:config/manifest.json', (req, res) => {
+    let raw = {};
+    try { raw = JSON.parse(req.params.config); } catch (_) { /* fall back to defaults */ }
+    sendManifest(raw && typeof raw === 'object' ? raw : {})(req, res);
+  });
+
   app.use(getRouter(addonInterface));
 
   return app;

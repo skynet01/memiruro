@@ -78,3 +78,48 @@ test('label helpers', () => {
   assert.strictEqual(langCode('zh-hant'), 'chi');
   assert.strictEqual(langCode(null), 'und');
 });
+
+test('parseUserConfig: defaults, unknown shelves and routes', () => {
+  const { parseUserConfig } = require('../lib/constants');
+  const d = parseUserConfig({});
+  assert.deepStrictEqual(d.shelves, ['trending', 'popular', 'top', 'newest', 'airing', 'movies']);
+  assert.strictEqual(d.route, null);
+  assert.deepStrictEqual(parseUserConfig({ shelves: 'updated,bogus', route: 'direct', audio: 'dub' }), { audio: 'dub', route: 'direct', shelves: ['updated'] });
+  assert.deepStrictEqual(parseUserConfig({ shelves: 'bogus' }).shelves, d.shelves);
+  assert.strictEqual(parseUserConfig({ route: 'evil' }).route, null);
+});
+
+test('direct streams: upstream URLs with proxyHeaders, backups, matching subtitles', () => {
+  const HlsProxy = require('../lib/services/hls_proxy');
+  const { toDirectStreams } = require('../lib/transformers/stream_transformer');
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://cf', streamBaseUrl: () => 'https://direct', ttlSeconds: 60 });
+  const playback = { tracks: [
+    { track: 'ssub', providers: [{ provider: 'icarus', subtitles: [{ language: 'en', file: 'https://s/en.vtt' }], servers: [{ server: 'a', headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/1.m3u8' }] }] }] },
+    { track: 'dub', providers: [{ provider: 'anikoto', servers: [{ server: 'b', headers: { Referer: 'https://m/' }, streams: [{ url: 'https://h/2.m3u8' }] }] }] }
+  ] };
+  const ranked = {
+    softsub: [{ provider: 'icarus', url: 'https://h/1.m3u8', headers: { Referer: 'https://u/' } }],
+    dub: [
+      { provider: 'anikoto', url: 'https://h/2.m3u8', headers: { Referer: 'https://m/' } },
+      { provider: 'aniwaves', url: 'https://h/3.m3u8', headers: {} }
+    ]
+  };
+  const streams = toDirectStreams(playback, ranked, { proxy, durationMinutes: 24, subtitleBase: proxy.baseForRoute('server') });
+  assert.deepStrictEqual(streams.map(s => s.name), ['Miruro\nOriginal + Subs', 'Miruro\nDub', 'Miruro\nDub 2']);
+  assert.strictEqual(streams[1].url, 'https://h/2.m3u8');
+  assert.deepStrictEqual(streams[1].behaviorHints.proxyHeaders, { request: { Referer: 'https://m/' } });
+  assert.strictEqual(streams[1].behaviorHints.notWebReady, true);
+  assert.match(streams[2].title, /^Backup 1/);
+  assert.match(streams[0].subtitles[0].url, /^https:\/\/direct\/hls\//);
+});
+
+test('route bases: server uses the DNS-only host, cloudflare the public URL', () => {
+  const HlsProxy = require('../lib/services/hls_proxy');
+  const withStream = new HlsProxy({ secret: 'x', baseUrl: () => 'https://ai.example.com/miruro/tok', streamBaseUrl: () => 'https://miruro-direct.example.com', ttlSeconds: 60 });
+  assert.strictEqual(withStream.baseForRoute('server'), 'https://miruro-direct.example.com');
+  assert.strictEqual(withStream.baseForRoute('cloudflare'), 'https://ai.example.com/miruro/tok');
+  assert.strictEqual(withStream.baseForHost('miruro-direct.example.com'), 'https://miruro-direct.example.com');
+  assert.strictEqual(withStream.baseForHost('ai.example.com'), 'https://ai.example.com/miruro/tok');
+  const noStream = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
+  assert.strictEqual(noStream.baseForRoute('server'), 'https://pub');
+});

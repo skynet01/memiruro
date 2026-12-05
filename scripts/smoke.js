@@ -16,6 +16,7 @@ const json = async (path) => (await get(path)).json();
   const manifest = await json('/manifest.json');
   ok(manifest.id && manifest.catalogs.length > 0, `manifest ${manifest.id} v${manifest.version}, ${manifest.catalogs.length} catalogs`);
   ok(JSON.stringify(manifest).length < 8192, `manifest size ${JSON.stringify(manifest).length} bytes (< 8 KB)`);
+  ok(!manifest.catalogs.some(c => /dubbed|upcoming|updated/.test(c.id)), `default shelves: ${manifest.catalogs.map(c => c.name.replace('Miruro ', '')).join(', ')}`);
 
   let first;
   for (const c of manifest.catalogs) {
@@ -87,6 +88,36 @@ const json = async (path) => (await get(path)).json();
     ok(repeat.ok, `  second click ${Date.now() - again}ms (remembered source)`);
   }
   ok(played > 0, `${played} stream(s) played end to end`);
+
+  // Playback routes chosen on the configure page.
+  const cfgPath = cfg => `/${encodeURIComponent(JSON.stringify(cfg))}`;
+  const routeHosts = new Set(streams.map(s => new URL(s.url).host));
+  console.log(`      default route serves /play from: ${[...routeHosts].join(', ')}`);
+  const cf = await json(`${cfgPath({ route: 'cloudflare' })}/stream/anime/${video.id}.json`);
+  ok((cf.streams || []).length > 0 && cf.streams.every(s => s.url.startsWith(base)), `cloudflare route: ${(cf.streams || []).length} streams on the public URL`);
+  const cfPlay = await get(cf.streams[0].url);
+  ok(cfPlay.ok && (await cfPlay.text()).startsWith('#EXTM3U'), `  cloudflare route playlist ${cfPlay.status}`);
+
+  const started = Date.now();
+  const direct = await json(`${cfgPath({ route: 'direct' })}/stream/anime/${video.id}.json`);
+  const ds = direct.streams || [];
+  ok(ds.length > 0 && ds.every(s => s.behaviorHints?.proxyHeaders && s.behaviorHints.notWebReady), `direct route: ${ds.length} upstream streams with proxyHeaders (${Date.now() - started}ms): ${ds.map(s => s.name.split('\n')[1]).join(', ')}`);
+  // Simulate Stremio's streaming-server proxy: the headers go on every request.
+  for (const s of ds.filter(x => !/ \d$/.test(x.name.split('\n')[1]))) {
+    const headers = s.behaviorHints.proxyHeaders.request;
+    const master = await (await fetch(s.url, { headers })).text();
+    let mediaUrl = new URL(master.split('\n').find(l => l && !l.startsWith('#')), s.url).toString();
+    let media = master;
+    if (/#EXT-X-STREAM-INF/.test(master)) {
+      media = await (await fetch(mediaUrl, { headers })).text();
+      mediaUrl = new URL(media.split('\n').find(l => l && !l.startsWith('#')), mediaUrl).toString();
+    }
+    const seg = await fetch(mediaUrl, { headers: { ...headers, Range: 'bytes=0-1023' } });
+    ok(seg.status === 206 || seg.status === 200, `  direct ${s.name.split('\n')[1]}: segment ${seg.status} straight from the source`);
+  }
+
+  const shelves = await json(`${cfgPath({ shelves: 'popular,updated' })}/manifest.json`);
+  ok(shelves.catalogs.map(c => c.id).join() === 'miruro_popular,miruro_updated', `configured manifest shelves: ${shelves.catalogs.map(c => c.id).join(', ')}`);
 
   // Titles opened from Cinemeta / anime metadata addons must resolve too.
   const external = [
