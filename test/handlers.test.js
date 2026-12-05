@@ -2,10 +2,24 @@ const test = require('node:test');
 const assert = require('node:assert');
 process.env.LOG_LEVEL = 'silent';
 const config = require('../lib/config');
-const { CatalogHandler, StreamHandler } = require('../lib/handlers');
+const { CatalogHandler, MetaHandler, StreamHandler } = require('../lib/handlers');
 const HlsProxy = require('../lib/services/hls_proxy');
+const PlaybackService = require('../lib/services/playback_service');
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+function fixtureStreamHandler(api, episode = 1) {
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
+  const playback = new PlaybackService({ api, proxy, logger });
+  playback.prewarm = () => null;
+  const resolver = { resolve: async () => ({ id: 'show', episode }) };
+  return new StreamHandler({ api, logger, config, proxy, playback, resolver });
+}
+
+const playable = { tracks: [{ track: 'raw', providers: [{
+  provider: 'icarus', servers: [{ server: 'fixture', streams: [{ url: 'https://source.example/master.m3u8' }] }]
+}] }] };
 
 function fakeApi() {
   const calls = [];
@@ -149,4 +163,94 @@ test('subtitle resource shares the soft-sub tracks and skips native Miruro ids',
   const signed = proxy.verify(new URL(result.subtitles[0].url).pathname.split('/')[2]);
   assert.deepStrictEqual([signed.url, signed.kind, signed.vtt, signed.headers.Origin],
     ['https://s/dialogue.ass', 's', true, 'https://u']);
+});
+
+test('ready playback survives optional title metadata timing out', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const handler = fixtureStreamHandler({
+    getAnime: () => new Promise(() => {}),
+    getPlayback: async () => playable
+  });
+  const result = handler.handle({ type: 'anime', id: 'miruro:show:1', config: { route: 'server' } });
+  await settle();
+  t.mock.timers.tick(3000);
+  await settle();
+  t.mock.timers.tick(9000);
+  assert.strictEqual((await result).streams.length, 1);
+});
+
+test('ready title details survive optional cast loading past the deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const handler = new MetaHandler({
+    getAnime: () => new Promise(resolve => setTimeout(() => resolve({ id: 'show', title: { english: 'Show' } }), 14000)),
+    listEpisodes: async () => [],
+    listCharacters: () => new Promise(() => {})
+  }, logger, config);
+  const result = handler.handle({ id: 'miruro:show' });
+  t.mock.timers.tick(14000);
+  await settle();
+  t.mock.timers.tick(999);
+  await settle();
+  t.mock.timers.tick(1);
+  assert.strictEqual((await result).meta?.name, 'Show');
+});
+
+test('a stale episode count triggers a playback check once the episode has aired', async () => {
+  let playbackRequests = 0;
+  const handler = fixtureStreamHandler({
+    getAnime: async () => ({
+      status: 'RELEASING', episode_counts: { raw: 1 },
+      next_airing: { episode_number: 2, air_at: new Date(Date.now() - 1000).toISOString() }
+    }),
+    async getPlayback() { playbackRequests++; return playable; }
+  }, 2);
+  const result = await handler.handle({ type: 'anime', id: 'miruro:show:2' });
+  assert.strictEqual(result.streams.length, 1);
+  assert.strictEqual(playbackRequests, 1);
+});
+
+test('a slow library title does not discard completed detailed metas at the deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const handler = new CatalogHandler({
+    async getAnime(id) {
+      if (id === 'stalled') return new Promise(() => {});
+      return { id, title: { english: id }, status: 'RELEASING', episode_counts: { sub: 1 } };
+    },
+    async listEpisodes() { return [{ episode_number: 1, aired_on: '2026-12-01' }]; }
+  }, logger, config);
+  const result = handler.handle({ id: 'miruro_calendar', extra: { calendarVideosIds: 'miruro:stalled,miruro:ready' } });
+  await settle();
+  t.mock.timers.tick(15000);
+  const response = await result;
+  assert.deepStrictEqual(response.metasDetailed?.map(meta => meta.id), ['miruro:ready']);
+  assert.strictEqual(response.cacheMaxAge, 30);
+});
+
+test('Direct multi-audio is listed when a backup header group has both languages', async () => {
+  const source = (provider, host) => ({
+    provider, servers: [{ server: 'fixture', headers: { Referer: `https://${host}/` },
+      streams: [{ url: `https://${host}/master.m3u8` }] }]
+  });
+  const api = {
+    async getAnime() { return {}; },
+    async getPlayback() { return { tracks: [
+      { track: 'dub', providers: [source('icarus', 'single.example'), source('anikoto', 'both.example')] },
+      { track: 'raw', providers: [source('icarus', 'single.example')] }
+    ] }; }
+  };
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
+  const media = '#EXTM3U\n#EXTINF:6,\nsegment.ts\n';
+  proxy.fetchPlaylist = async url => ({
+    finalUrl: url,
+    text: url === 'https://both.example/master.m3u8' ? '#EXTM3U\n' +
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="ja",URI="ja.m3u8"\n' +
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="en",URI="en.m3u8"\n' +
+      '#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nvariant.m3u8\n' : media
+  });
+  proxy.fetchUpstream = async () => ({ res: new Response('fixture') });
+  const playback = new PlaybackService({ api, proxy, logger });
+  const resolver = { resolve: async () => ({ id: 'show', episode: 1 }) };
+  const handler = new StreamHandler({ api, logger, config, proxy, playback, resolver });
+  const result = await handler.handle({ id: 'miruro:show:1', type: 'anime', config: { route: 'direct', order: 'multi' } });
+  assert.deepStrictEqual(result.streams.map(entry => entry.behaviorHints.proxyHeaders.request.Referer), ['https://both.example/']);
 });

@@ -20,6 +20,19 @@ const playback = {
   ]
 };
 
+test('cached playback winners evict old entries under a byte budget', () => {
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
+  const service = new PlaybackService({ api: {}, proxy, logger });
+  const text = '#EXTM3U\n' + 'x'.repeat(3 * 1024 * 1024);
+  const payload = a => ({ a, e: 1, t: 'original' });
+  for (const id of ['first', 'second', 'third']) {
+    service._remember(service._keyFor(payload(id)), { text, source: { url: 'https://cdn.example/playlist.m3u8' } });
+  }
+  assert.strictEqual(service.peek(payload('first')), null);
+  assert.strictEqual(service.peek(payload('second'))?.text, text);
+  assert.strictEqual(service.peek(payload('third'))?.text, text);
+});
+
 test('options: original and dub', () => {
   assert.deepStrictEqual(availableOptions(playback, ['kickassanime']).map(o => o.option), ['original', 'dub', 'multi']);
   assert.ok(availableOptions(playback, ['kickassanime'])[2].candidate, 'multi-audio is only a candidate until a source proves it');
@@ -125,6 +138,63 @@ test('a source that sends headers but no bytes cannot win', async () => {
   assert.match(svc.proxy.verify(firstToken(playlist)).url, /dub-slow/);
 });
 
+test('a fast HTTP 200 error page loses to a working backup', async () => {
+  const { fetch } = cdn({ delays: { 'dub-fast': 2, 'dub-slow': 30 } });
+  const svc = service((url, init) => url === 'https://dub-fast/seg0.ts'
+    ? new Response('<html><title>CDN unavailable</title></html>') : fetch(url, init));
+  const body = await svc.resolve({ a: 'backup', e: 1, t: 'dub' });
+  assert.match(svc.proxy.verify(firstToken(body)).url, /dub-slow/);
+});
+
+test('playback probe reads the MPEG timestamp across network chunks', async () => {
+  const head = Buffer.alloc(188, 0xff);
+  head.set([0x47, 0x40, 0x00, 0x10]);
+  const pes = Buffer.alloc(188, 0xff);
+  pes.set([0x47, 0x41, 0, 0x10, 0, 0, 1, 0xe0, 0, 0, 0x80, 0x80, 5, 0x21, 0, 7, 0xd8, 0x61]);
+  const { fetch } = cdn();
+  const svc = service((url, init) => !url.endsWith('/seg0.ts') ? fetch(url, init) : Promise.resolve(new Response(new ReadableStream({
+    start(controller) { controller.enqueue(head); controller.enqueue(pes); controller.close(); }
+  }))));
+  const args = { a: 'pts', e: 1, t: 'dub' };
+  await svc.resolve(args);
+  assert.strictEqual(svc.peek(args)?.pts, require('../lib/services/playlist_tools').firstTsPts(pes));
+  assert.notStrictEqual(svc.peek(args)?.pts, null);
+});
+
+test('a multi-audio capability miss does not penalize the same source for Original', async () => {
+  const { fetch } = cdn();
+  const sources = { tracks: [
+    { track: 'ssub', providers: [{ provider: 'icarus', servers: [server('soft', 'https://soft/m.m3u8')] }] },
+    { track: 'raw', providers: [{ provider: 'anikoto', servers: [server('raw', 'https://raw/m.m3u8')] }] }
+  ] };
+  const svc = service(fetch, async () => sources);
+  await assert.rejects(svc.resolve({ a: 'capability', e: 1, t: 'multi' }), /No working source/);
+  const result = await svc.resolve({ a: 'capability', e: 1, t: 'original' });
+  assert.match(svc.proxy.verify(firstToken(result)).url, /https:\/\/soft\//);
+});
+
+test('speculative selections leave slots available for simultaneous watch requests', async () => {
+  const { fetch } = cdn();
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const started = new Set();
+  const svc = service(fetch, async id => {
+    started.add(id);
+    if (id.startsWith('warm')) await held;
+    return playback;
+  });
+  const warm = Array.from({ length: 8 }, (_, i) => svc.prewarm({ a: 'warm-' + i, e: 1, t: 'dub' })).filter(Boolean);
+  const clicks = Array.from({ length: 3 }, (_, i) => svc.resolve({ a: 'click-' + i, e: 1, t: 'dub' }));
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual([...started].filter(id => id.startsWith('click')).length, 3);
+    await Promise.all(clicks);
+  } finally {
+    release();
+    await Promise.allSettled([...warm, ...clicks]);
+  }
+});
+
 test('semaphore caps concurrent work and rejects excess waiters', async () => {
   const { Semaphore } = PlaybackService;
   const sem = new Semaphore(1, 1);
@@ -164,7 +234,7 @@ test('a probe whose playlist body stalls is abandoned at the probe deadline', as
 test('when every source is marked bad they are probed again instead of 404ing', async () => {
   const { fetch } = cdn();
   const svc = service(fetch);
-  for (const s of flattenSources(playback)) svc.bad.set(`${s.track}|${s.provider}|${s.server}|${s.url}`, true);
+  for (const s of flattenSources(playback)) svc.bad.set(`${s.track}|${s.provider}|${s.server}|${s.url}|auto`, true);
   const playlist = await svc.resolve({ a: 'x', e: 9, t: 'dub' });
   assert.match(playlist, /#EXTM3U/);
 });
@@ -234,10 +304,12 @@ test('skip ranges belong to the selected provider and encode', () => {
   ]);
 });
 
-test('Direct auto-skip signs only the media playlists and gives the client absolute CDN segments', async () => {
+test('Direct auto-skip signs aligned media playlists and keeps segments on the CDN', async () => {
   const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://addon.example/miruro', ttlSeconds: 60 });
   const service = new PlaybackService({ api: {}, proxy, logger });
   const source = { url: 'https://cdn.example/main.m3u8', headers: {}, skip: { intro: [0, 6], outro: [12, 18] } };
+  const media = '#EXTM3U\n#EXTINF:6,\nfirst.jpg\n#EXTINF:6,\nnext.jpg\n#EXT-X-ENDLIST';
+  proxy.fetchPlaylist = async url => ({ text: media, finalUrl: url });
   service._select = async () => ({
     finalUrl: source.url, source,
     text: '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="ja",URI="a.m3u8"\n' +
@@ -251,10 +323,31 @@ test('Direct auto-skip signs only the media playlists and gives the client absol
     ['https://cdn.example/a.m3u8', true, [[0, 6]]],
     ['https://cdn.example/v.m3u8', true, [[0, 6]]]
   ]);
-  const child = proxy.rewritePlaylist('#EXTM3U\n#EXTINF:6,\nfirst.jpg\n#EXTINF:6,\nnext.jpg\n#EXT-X-ENDLIST',
-    signed[1].url, {}, undefined, undefined, signed[1]);
+  const child = proxy.rewritePlaylist(media, signed[1].url, {}, undefined, undefined, signed[1]);
   assert.match(child, /#EXTINF:6,\nhttps:\/\/cdn.example\/next.jpg/);
   assert.doesNotMatch(child, /first\.jpg|\/hls\//);
+  const changed = media.replace('#EXTINF:6,\nfirst.jpg', '#EXTINF:6,\n#EXT-X-BYTERANGE:40@0\nfirst.jpg');
+  assert.throws(() => proxy.rewritePlaylist(changed, signed[1].url, {}, undefined, undefined, signed[1]), /skip timing changed/);
+});
+
+test('auto-skip preserves the complete master when an audio rendition cannot be cut', async () => {
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://addon.example', ttlSeconds: 60 });
+  const service = new PlaybackService({ api: {}, proxy, logger });
+  const url = 'https://cdn.example/main.m3u8';
+  const media = '#EXTM3U\n#EXTINF:6,\nfirst.ts\n#EXTINF:6,\nnext.ts\n#EXT-X-ENDLIST';
+  proxy.fetchPlaylist = async url => ({
+    finalUrl: url,
+    text: url.endsWith('/audio.m3u8') ? media.replace('first.ts', '#EXT-X-BYTERANGE:40@0\nfirst.ts') : media
+  });
+  service._select = async () => ({
+    finalUrl: url, source: { url, headers: {}, skip: { intro: [0, 6] } },
+    text: '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="ja",URI="audio.m3u8"\n' +
+      '#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nvideo.m3u8\n'
+  });
+  const master = await service.resolve({ t: 'original', sk: 'intro' }, { absolute: true });
+  assert.match(master, /https:\/\/cdn.example\/audio.m3u8/);
+  assert.match(master, /https:\/\/cdn.example\/video.m3u8/);
+  assert.doesNotMatch(master, /\/hls\//);
 });
 
 test('playlist subtitles wrap a media-only winner in a master', async () => {

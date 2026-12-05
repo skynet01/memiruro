@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1 (2026-12-05)
+
+- A timed-out HTTP/2 request leaves other requests on the connection running. Stream lists and title details return ready data when optional metadata is slow.
+- Calendar responses keep completed entries and use a short cache lifetime for partial results. Playback checks newly aired episodes even when the cached episode count is behind.
+- Subtitle and playlist caches have byte limits. Concurrent subtitle requests share a download and conversion, and the proxy preserves the provider's retry hint on rate-limited requests.
+- Direct keeps valid HTTPS backups, and Multi-audio checks leave working Original and Dub sources eligible. Playback probes reject error pages and read timestamps split across chunks.
+- Auto-skip checks that audio and video can be trimmed together. Sources with incompatible cuts play in full.
+
 ## 1.4.0 (2026-12-05)
 
 - In-stream subtitles are the default. The picker shows one track per language and prefers dialogue over signs-only tracks. Stremio menu and both-path modes are still available in Configure.

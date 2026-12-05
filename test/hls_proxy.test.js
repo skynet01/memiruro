@@ -10,6 +10,50 @@ function makeProxy(fetch) {
 const proxy = makeProxy();
 const tokenOf = url => url.split('/hls/')[1].split('/')[0];
 
+test('concurrent subtitle segments share one download without mixing provider headers', async () => {
+  let downloads = 0;
+  const p = makeProxy();
+  p.fetchUpstream = async (url, headers) => {
+    downloads++;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const text = headers.Referer.endsWith('/a') ? 'First provider' : 'Second provider';
+    return { res: new Response(`WEBVTT\n\n00:00.000 --> 00:04.000\n${text}\n`) };
+  };
+  await serve(p, async base => {
+    const endpoint = referer => p.proxyUrl('https://cdn.example/sub.vtt', { Referer: referer },
+      undefined, 'subtitle', base, { extra: { w: 1, ss: 0, se: 60 } });
+    const a = endpoint('https://ref.example/a');
+    const b = endpoint('https://ref.example/b');
+    const bodies = await Promise.all([...Array(6).fill(a), b].map(async url => (await fetch(url)).text()));
+    assert.ok(bodies.slice(0, 6).every(body => body.includes('First provider')));
+    assert.match(bodies[6], /Second provider/);
+    assert.strictEqual(downloads, 2);
+  });
+});
+
+test('large subtitle texts evict old entries before the memo exceeds its byte budget', async () => {
+  const p = makeProxy();
+  const text = 'WEBVTT\n\n' + 'x'.repeat(3 * 1024 * 1024);
+  let downloads = 0;
+  p.fetchUpstream = async () => {
+    downloads++;
+    return { res: new Response(text) };
+  };
+  const read = key => p._subtitleText({ url: 'https://cdn.example/' + key, headers: {} });
+  for (const key of ['first', 'second', 'third', 'third', 'first']) await read(key);
+  assert.strictEqual(downloads, 4);
+});
+
+test('proxied media preserves an upstream rate limit and its retry hint', async () => {
+  const p = makeProxy(async () => new Response('busy', { status: 429, headers: { 'retry-after': '3' } }));
+  await serve(p, async base => {
+    const url = p.proxyUrl('https://cdn.example/segment.ts', {}, undefined, 'media', base);
+    const response = await fetch(url);
+    assert.strictEqual(response.status, 429);
+    assert.strictEqual(response.headers.get('retry-after'), '3');
+  });
+});
+
 test('sign/verify round-trips url, headers and kind', () => {
   const v = proxy.verify(proxy.sign('https://cdn.example/a/master.m3u8', { Referer: 'https://ref.example/', Origin: 'https://ref.example' }, undefined, 'playlist'));
   assert.strictEqual(v.url, 'https://cdn.example/a/master.m3u8');

@@ -180,6 +180,7 @@ test('http2Get rejects truncated and oversized bodies', async () => {
   const http2 = require('http2');
   const { http2Get } = MiruroApiClient;
   const server = http2.createServer();
+  const sessions = new Set();
   server.on('stream', (stream, headers) => {
     if (headers[':path'] === '/big') {
       stream.respond({ ':status': 200 });
@@ -193,7 +194,10 @@ test('http2Get rejects truncated and oversized bodies', async () => {
       stream.write('{"partial":');
     }
   });
-  server.on('session', s => s.on('error', () => {}));
+  server.on('session', s => {
+    sessions.add(s);
+    s.on('error', () => {});
+  });
   await new Promise(r => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
@@ -201,6 +205,40 @@ test('http2Get rejects truncated and oversized bodies', async () => {
     await assert.rejects(http2Get(`${base}/short`, { timeoutMs: 2000 }), /truncated|PROTOCOL_ERROR/);
     await assert.rejects(http2Get(`${base}/stall`, { timeoutMs: 200 }), /timeout/);
   } finally {
+    for (const session of sessions) session.destroy();
+    server.close();
+  }
+});
+
+test('an HTTP/2 timeout preserves concurrent healthy streams on the same session', async () => {
+  const server = require('node:http2').createServer();
+  const sessions = new Set();
+  server.on('session', session => sessions.add(session));
+  server.on('stream', (stream, headers) => {
+    stream.on('error', () => {});
+    if (headers[':path'] === '/stalled') return;
+    setTimeout(() => {
+      if (!stream.destroyed) {
+        stream.respond({ ':status': 200 });
+        stream.end('valid media metadata');
+      }
+    }, 240);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const root = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const requests = [
+      MiruroApiClient.http2Get(root + '/stalled', { timeoutMs: 150 }),
+      ...Array.from({ length: 3 }, (_, i) => MiruroApiClient.http2Get(root + '/healthy-' + i, { timeoutMs: 2000 }))
+    ];
+    const [stalled, ...healthy] = await Promise.allSettled(requests);
+    assert.match(stalled.reason?.message || '', /HTTP\/2 timeout/);
+    assert.strictEqual(sessions.size, 1);
+    assert.deepStrictEqual(healthy.map(result => [result.status, result.value?.status]), [
+      ['fulfilled', 200], ['fulfilled', 200], ['fulfilled', 200]
+    ]);
+  } finally {
+    for (const session of sessions) session.destroy();
     server.close();
   }
 });

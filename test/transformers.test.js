@@ -129,7 +129,7 @@ test('direct streams: one entry per https header group, /play URLs with proxyHea
   const playback = { tracks: [
     { track: 'ssub', providers: [{ provider: 'icarus', subtitles: [{ language: 'en', file: 'https://s/en.vtt' }], servers: [
       { server: 'a', headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/1.m3u8' }] },
-      { server: 'b', headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/1b.m3u8' }] }] }] },
+      { server: 'b', headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/1b.m3u8' }, { url: 'http://insecure/alternate.m3u8' }] }] }] },
     { track: 'dub', providers: [
       { provider: 'anikoto', servers: [{ server: 'c', headers: { Referer: 'https://m/' }, streams: [{ url: 'https://h/2.m3u8' }] }] },
       { provider: 'aniwaves', servers: [{ server: 'd', headers: {}, streams: [{ url: 'https://h/3.m3u8' }] }] },
