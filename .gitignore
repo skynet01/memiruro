@@ -74,10 +74,11 @@ typings/
 
 # FuseBox cache
 .fusebox/
-/docs
 
 # Internal handoff / working notes
+/docs/*
 HANDOFF.md
+!/docs/HANDOFF.md
 .claude/
 
 # Local scratch
