@@ -215,3 +215,58 @@ test('multi-audio only picks a source whose playlist carries both audio language
   const playlist = await svc.resolve({ a: 'x', e: 7, t: 'multi' });
   assert.deepStrictEqual([...playlist.matchAll(/TYPE=AUDIO[^\n]*LANGUAGE="(\w+)"/g)].map(m => m[1]), ['ja', 'en'], 'German dropped, both kept');
 });
+
+test('skip ranges belong to the selected provider and encode', () => {
+  const { flattenSources } = PlaybackService;
+  const item = { tracks: [{
+    track: 'ssub',
+    provider_skip_times: [
+      { provider: 'icarus', track: 'dub', kind: 'outro', start: 60, end: 80 },
+      { provider: 'icarus', track: 'ssub', kind: 'intro', start: 1, end: 10 }
+    ],
+    providers: [
+      { provider: 'icarus', intro: { start: 0, end: 5 }, servers: [server('a', 'https://a/m.m3u8')] },
+      { provider: 'anikoto', intro: { start: 12, end: 25 }, servers: [server('b', 'https://b/m.m3u8')] }
+    ]
+  }] };
+  assert.deepStrictEqual(flattenSources(item).map(s => s.skip), [
+    { intro: [1, 10] }, { intro: [12, 25] }
+  ]);
+});
+
+test('Direct auto-skip signs only the media playlists and gives the client absolute CDN segments', async () => {
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://addon.example/miruro', ttlSeconds: 60 });
+  const service = new PlaybackService({ api: {}, proxy, logger });
+  const source = { url: 'https://cdn.example/main.m3u8', headers: {}, skip: { intro: [0, 6], outro: [12, 18] } };
+  service._select = async () => ({
+    finalUrl: source.url, source,
+    text: '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="ja",URI="a.m3u8"\n' +
+      '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",LANGUAGE="en",URI="s.m3u8"\n' +
+      '#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a",SUBTITLES="s"\nv.m3u8\n'
+  });
+  const master = await service.resolve({ t: 'original', sk: 'intro' }, { absolute: true });
+  assert.match(master, /TYPE=SUBTITLES[^\n]+URI="https:\/\/cdn.example\/s.m3u8"/);
+  const signed = [...master.matchAll(/\/hls\/([^/]+)\//g)].map(m => proxy.verify(m[1]));
+  assert.deepStrictEqual(signed.map(s => [s.url, s.direct, s.cuts]), [
+    ['https://cdn.example/a.m3u8', true, [[0, 6]]],
+    ['https://cdn.example/v.m3u8', true, [[0, 6]]]
+  ]);
+  const child = proxy.rewritePlaylist('#EXTM3U\n#EXTINF:6,\nfirst.jpg\n#EXTINF:6,\nnext.jpg\n#EXT-X-ENDLIST',
+    signed[1].url, {}, undefined, undefined, signed[1]);
+  assert.match(child, /#EXTINF:6,\nhttps:\/\/cdn.example\/next.jpg/);
+  assert.doesNotMatch(child, /first\.jpg|\/hls\//);
+});
+
+test('playlist subtitles wrap a media-only winner in a master', async () => {
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://addon.example', ttlSeconds: 60 });
+  const service = new PlaybackService({ api: {}, proxy, logger });
+  const url = 'https://cdn.example/video.m3u8';
+  service._select = async () => ({
+    finalUrl: url, source: { url, headers: {} },
+    text: '#EXTM3U\n#EXTINF:6,\nsegment.jpg\n#EXT-X-ENDLIST\n',
+    subs: { subtitles: [{ file: 'https://cdn.example/sub.vtt', language: 'en' }], headers: {} }
+  });
+  const master = await service.resolve({ t: 'original', s: 'playlist' }, { absolute: true });
+  assert.match(master, /TYPE=SUBTITLES/);
+  assert.match(master, /#EXT-X-STREAM-INF:[^\n]+\nhttps:\/\/cdn.example\/video.m3u8/);
+});

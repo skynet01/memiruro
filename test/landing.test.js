@@ -12,7 +12,7 @@ function runPage(pathname, { audio = 'all', route, shelves, routes = { server: t
   new vm.Script(script); // parses
   const defaultRoute = html.match(/var DEFAULT_ROUTE = "(\w+)"/)[1];
   const els = {};
-  const initial = { audio, quality: 'auto', subs: 'both' };
+  const initial = { audio, quality: 'auto', subs: 'playlist', skip: 'off' };
   const el = id => (els[id] = els[id] || { value: initial[id] || '', textContent: '', href: '', hidden: false, addEventListener() {} });
   const routeInputs = ['direct', 'server', 'cloudflare'].map(v => ({ value: v, checked: v === (route || defaultRoute), addEventListener() {} }));
   const defaultsOn = CATALOGS.filter(c => c.defaultOn).map(c => c.key);
@@ -63,4 +63,12 @@ test('quality, subtitles and templates go into the URL only when changed', () =>
   const cfg = JSON.parse(decodeURIComponent(els.url.textContent.split('/miruro/tok/')[1].replace('/manifest.json', '')));
   assert.deepStrictEqual(cfg, { quality: '720', name: '{addon} {resolution}' });
   assert.strictEqual(runPage('/configure').els.url.textContent, 'https://ai.example.com/manifest.json', 'defaults stay plain');
+});
+
+test('subtitle override and auto-skip survive reconfiguration behind a prefix', () => {
+  const config = { subs: 'both', skip: 'intro+outro' };
+  const prefix = '/miruro/example';
+  const encoded = encodeURIComponent(JSON.stringify(config));
+  const { els } = runPage(prefix + '/' + encoded + '/configure');
+  assert.strictEqual(els.url.textContent, 'https://ai.example.com' + prefix + '/' + encoded + '/manifest.json');
 });

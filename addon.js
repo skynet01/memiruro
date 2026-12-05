@@ -13,7 +13,7 @@ const HlsProxy = require('./lib/services/hls_proxy');
 const IdResolver = require('./lib/services/id_resolver');
 const PlaybackService = require('./lib/services/playback_service');
 const { cacheWrap } = require('./lib/cache');
-const { CatalogHandler, MetaHandler, StreamHandler } = require('./lib/handlers');
+const { CatalogHandler, MetaHandler, StreamHandler, SubtitlesHandler } = require('./lib/handlers');
 
 let proxySecret = config.streams.proxySecret;
 if (!proxySecret) {
@@ -56,6 +56,7 @@ const streamHandler = new StreamHandler({
   playback: playbackService,
   resolver: idResolver
 });
+const subtitlesHandler = new SubtitlesHandler({ api: apiClient, logger, config, proxy: hlsProxy, resolver: idResolver });
 
 function catalogExtra(catalog) {
   const extra = [];
@@ -78,7 +79,8 @@ const manifest = {
     { name: 'meta', types: [constants.CONTENT_TYPE], idPrefixes: [constants.ID_PREFIX] },
     // Streams also answer for titles opened from Cinemeta (tt) and anime
     // metadata addons (kitsu:, mal:, anilist:).
-    { name: 'stream', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes }
+    { name: 'stream', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes },
+    { name: 'subtitles', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes }
   ],
   catalogs: [
     ...[...constants.CATALOGS, constants.SEARCH_CATALOG].map(catalog => ({
@@ -113,6 +115,7 @@ const builder = new addonBuilder(manifest);
 builder.defineCatalogHandler(args => catalogHandler.handle(args));
 builder.defineMetaHandler(args => metaHandler.handle(args));
 builder.defineStreamHandler(args => streamHandler.handle(args));
+builder.defineSubtitlesHandler(args => subtitlesHandler.handle(args));
 
 // PUBLIC_URL can contain the access token as a path prefix; log the origin only.
 function publicOrigin() {

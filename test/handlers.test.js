@@ -119,3 +119,34 @@ test('library catalogs return full metas for airing titles only', async () => {
   const cal = await handler.handle({ id: 'miruro_calendar', extra: { calendarVideosIds: 'miruro:airing' } });
   assert.strictEqual(cal.metasDetailed.length, 1);
 });
+
+test('subtitle resource shares the soft-sub tracks and skips native Miruro ids', async () => {
+  const { SubtitlesHandler } = require('../lib/handlers');
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
+  const calls = [];
+  const api = {
+    async getPlayback(id, episode) {
+      calls.push([id, episode]);
+      return { tracks: [{ track: 'ssub', providers: [{
+        provider: 'icarus', subtitles: [
+          { file: 'https://s/signs.ass', language: 'en', label: 'English (Signs & Songs)' },
+          { file: 'https://s/dialogue.ass', language: 'eng', label: 'English (Full Subtitles)' },
+          { file: 'https://s/other.ass', language: 'en', label: 'English (2)' },
+          { file: 'https://s/chinese.vtt', language: 'ch', label: 'Chinese' }
+        ],
+        servers: [{ headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/1.m3u8' }] }]
+      }] }] };
+    }
+  };
+  const resolver = { resolve: async (type, id) => id === 'tt123:1:2' && { id: 'x', episode: 2 } };
+  const handler = new SubtitlesHandler({ api, logger, config, proxy, resolver });
+  assert.deepStrictEqual(await handler.handle({ type: 'anime', id: 'miruro:x:2' }), { subtitles: [] });
+  assert.deepStrictEqual(await handler.handle({ type: 'series', id: 'tt456:1:1' }), { subtitles: [] });
+  assert.deepStrictEqual(calls, []);
+  const result = await handler.handle({ type: 'series', id: 'tt123:1:2' });
+  assert.deepStrictEqual(calls, [['x', 2]]);
+  assert.deepStrictEqual(result.subtitles.map(s => s.lang), ['eng', 'chi']);
+  const signed = proxy.verify(new URL(result.subtitles[0].url).pathname.split('/')[2]);
+  assert.deepStrictEqual([signed.url, signed.kind, signed.vtt, signed.headers.Origin],
+    ['https://s/dialogue.ass', 's', true, 'https://u']);
+});

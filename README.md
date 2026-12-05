@@ -1,6 +1,6 @@
 # Miruro Stremio Addon
 
-Version 1.3.0. See [CHANGELOG.md](CHANGELOG.md).
+Version 1.4.0. See [CHANGELOG.md](CHANGELOG.md).
 
 A self-hosted Stremio addon for [Miruro](https://www.miruro.tv): anime shelves, search, genre filters, episode metadata cross-linked to AniList and MyAnimeList, and playback with Original and Dub options, subtitles you can turn on in the player, and the fastest working source picked when you press play.
 
@@ -27,8 +27,9 @@ When you press play, the server takes that option's sources, probes up to four i
 Configure page options:
 
 - **Quality**: Auto (every variant, the player adapts), Best only, or up to 1080p / 720p / 480p. Entries show tags read from the actual stream: 4K, 1440p, 1080p, 720p, 480p, HDR, DV, HEVC, AV1.
-- **Subtitles**: in Stremio's subtitle menu, inside the stream as WebVTT tracks (so external players see them), or both (default). In-stream tracks are 60-second WebVTT segments with an `X-TIMESTAMP-MAP` tied to the video's first timestamp, which strict players such as AVPlayer require. ASS files are converted, dropping karaoke, drawing and animated effect layers.
-- **Name and description templates** with drop-in tags: `{addon}`, `{option}`, `{flag}`, `{audio}`, `{burned}`, `{resolution}`, `{tags}`, `{audiotags}`, `{quality}`, `{duration}`, `{provider}`, `{backup}`, `{route}`, `{subtitles}`. Lines whose tags are empty are dropped. Defaults: name `{addon}` / `{option} {resolution}`, description `{backup}` / `{flag} {audio}{burned}` / `{tags} {audiotags}` / `⌚ {duration}`.
+- **Subtitles** go inside the stream by default. Choose Stremio's subtitle menu or both delivery paths in Configure. The addon keeps one track per language and prefers full dialogue over signs-only tracks. In-stream WebVTT uses 60-second segments with timestamps tied to the video.
+- **Auto-skip** is off by default. Choose Intro or Intro and outro to cut whole HLS segments within the source's skip times. A few seconds can remain at the edges of a cut. Auto-skip uses subtitles inside the stream to keep them in sync.
+- **Name and description templates** accept `{addon}`, `{option}`, `{flag}`, `{audio}`, `{burned}`, `{resolution}`, `{tags}`, `{audiotags}`, `{quality}`, `{duration}`, `{provider}`, `{backup}`, `{route}`, `{subtitles}` and `{skip}`. The `{skip}` tag shows the source's intro and outro times when known. Lines whose tags are empty are dropped. Defaults are name `{addon}` / `{option} {resolution}` and description `{backup}` / `{flag} {audio}{burned}` / `{tags} {audiotags}` / `⌚ {duration}`.
 
 ### Playback routes
 
@@ -43,6 +44,8 @@ Chosen on the configure page:
 How Direct works: each entry's URL is this server's `/play`, with the provider's headers in `behaviorHints.proxyHeaders`. Stremio's streaming server fetches it through its local `/proxy`, attaching those headers. `/play` sees them, picks the fastest source needing exactly those headers, and returns a master playlist of absolute source URLs. Stremio's proxy rewrites every one of them to carry the headers, so all video comes straight from the source and the addon serves a few KB per play. If `/play` is fetched without those headers (an app with no built-in streaming server, such as web or iOS), or by FFmpeg 7.1+ (which refuses the sources' `.jpg` segment names), the same entry falls back to the proxied route for that play. This was verified against Stremio's streaming server v4.23.0.
 
 Subtitles always go through the server: Stremio can't send headers for subtitle files, and they are tiny.
+
+With auto-skip on, Direct also loads the trimmed media playlist from the addon. Video segments still go straight from the source to your device.
 
 ### The signed proxy
 
@@ -62,6 +65,8 @@ Streams also answer for titles opened from Cinemeta search results or anime meta
 | `tt<id>` (movie) | Same search, preferring the `MOVIE` entry |
 
 IMDb titles that aren't Animation from Japan, China, Korea, Taiwan or Hong Kong are skipped without touching Miruro. Mappings are cached for seven days, misses for one day, and outages are never cached as misses.
+
+The addon also supplies WebVTT subtitles for these external IDs. Timing follows Miruro's encode and can differ on files from other addons.
 
 Miruro metadata pages link to AniList, MyAnimeList and IMDb, and genre chips open the matching filtered shelf.
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 (2026-12-05)
+
+- In-stream subtitles are the default. The picker shows one track per language and prefers dialogue over signs-only tracks. Stremio menu and both-path modes are still available in Configure.
+- The subtitles resource serves WebVTT for matching IMDb, Kitsu, MAL and AniList IDs.
+- Configure puts preview and install next to grouped settings on desktop. The sections stack on narrow screens.
+- Optional intro and outro skip uses the selected source's timings and cuts full HLS segments. The new `{skip}` label tag displays those times.
+- Details show Japanese voice actors and link to the AniList and MyAnimeList scores. Nuvio gets cast photos and episode IMDb coordinates where Miruro's season mapping is clear.
+- Stremio's library calendar and new-episode requests get dated episodes for airing titles.
+- Playback skips episodes Miruro lists as unavailable. A hanging request can no longer put every mirror in cooldown, and slow catalog and stream requests have response deadlines.
+
 ## 1.3.0 (2026-12-05)
 
 - **Subtitles now display** in strict HLS players (Apple's AVPlayer showed the tracks but rendered nothing). Every subtitle segment carries an `X-TIMESTAMP-MAP` tied to the video's real first timestamp (read from the stream), tracks are split into 60-second segments, and ASS karaoke/drawing/animated layers are dropped (one fansub track went from 818 cues in its first minute to 1). Verified in AVPlayer to the millisecond on Frieren, Jujutsu Kaisen, JJK0, One Piece, Solo Leveling and Demon Slayer, and in VLC. Stremio's own subtitle list is served as WebVTT too.

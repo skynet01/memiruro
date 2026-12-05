@@ -111,3 +111,23 @@ test('ASS effect layers are dropped and duplicates collapse', () => {
   ].join('\n');
   assert.strictEqual(t.assToVtt(ass), 'WEBVTT\n\n00:00:07.000 --> 00:00:08.000\nRoyal Capital\n\n00:00:09.000 --> 00:00:10.000\nFrieren.\n');
 });
+
+test('auto-skip removes complete VOD segments, preserving maps and remaining timestamps', () => {
+  const vod = [
+    '#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:6', '#EXT-X-MEDIA-SEQUENCE:10',
+    '#EXT-X-MAP:URI="init.mp4"', '#EXTINF:6,', 'intro.ts', '#EXTINF:6,', 'dialogue.ts',
+    '#EXTINF:6,', 'outro.ts', '#EXT-X-MAP:URI="new.mp4"', '#EXTINF:6,', 'credits.ts',
+    '#EXT-X-ENDLIST', ''
+  ].join('\n');
+  assert.strictEqual(t.cutMediaPlaylist(vod, [[0, 8], [12, 18]]), [
+    '#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:6', '#EXT-X-MEDIA-SEQUENCE:11',
+    '#EXT-X-MAP:URI="init.mp4"', '#EXTINF:6,', 'dialogue.ts',
+    '#EXT-X-DISCONTINUITY', '#EXT-X-MAP:URI="new.mp4"', '#EXTINF:6,', 'credits.ts',
+    '#EXT-X-ENDLIST', ''
+  ].join('\n'));
+  assert.strictEqual(t.cutMediaPlaylist(vod, [[0, 30]]), vod);
+  const encrypted = vod.replace('#EXTINF:6,', '#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:6,');
+  assert.strictEqual(t.cutMediaPlaylist(encrypted, [[0, 6]]), encrypted);
+  const live = vod.replace('#EXT-X-ENDLIST', '');
+  assert.strictEqual(t.cutMediaPlaylist(live, [[0, 6]]), live);
+});

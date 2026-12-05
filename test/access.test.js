@@ -33,13 +33,14 @@ test('password: Stremio routes need the key, other routes do not', async () => {
   const access = createAccess({ password: 'hunter2', secret: 's' });
   await serve(app(access), async (base) => {
     assert.strictEqual((await fetch(`${base}/manifest.json`)).status, 401);
+    assert.strictEqual((await fetch(`${base}/subtitles/series/tt123:1:1.json`)).status, 401);
     assert.strictEqual((await fetch(`${base}/${cfg({ audio: 'dub' })}/stream/anime/x.json`)).status, 401);
     assert.strictEqual((await fetch(`${base}/${cfg({ key: 'nope' })}/catalog/anime/a.json`)).status, 401);
     assert.strictEqual((await fetch(`${base}/${cfg({ key: access.accessKey })}/manifest.json`)).status, 200);
     assert.strictEqual((await fetch(`${base}/configure`)).status, 200);
     assert.strictEqual((await fetch(`${base}/hls/token/x`)).status, 200);
     // The SDK accepts any first segment as config: these must not bypass the lock.
-    for (const p of ['/x/stream/anime/a.json', '/null/manifest.json', '/x/catalog/anime/a.json', '/%7B%7D/meta/anime/a.json']) {
+    for (const p of ['/x/stream/anime/a.json', '/null/manifest.json', '/x/catalog/anime/a.json', '/%7B%7D/meta/anime/a.json', '/x/subtitles/series/tt123:1:1.json']) {
       assert.strictEqual((await fetch(`${base}${p}`)).status, 401, p);
     }
     const wrong = await fetch(`${base}/unlock`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'x' }) });

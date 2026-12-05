@@ -24,12 +24,12 @@ test('currentSeason follows AniList quarters', () => {
   assert.deepStrictEqual(currentSeason(new Date('2027-01-10T00:00:00Z')), { season: 'WINTER', year: 2027 });
 });
 
-test('catalog meta uses romaji fallback, rating and cleaned description', () => {
+test('catalog meta uses romaji fallback and cleaned description', () => {
   const m = toCatalogMeta(anime);
   assert.strictEqual(m.id, 'miruro:abc_DEF-1');
   assert.strictEqual(m.type, 'anime');
   assert.strictEqual(m.name, 'Romaji Title');
-  assert.strictEqual(m.imdbRating, '9.1');
+  assert.strictEqual(m.imdbRating, undefined);
   assert.strictEqual(m.releaseInfo, '2023-2024');
   assert.strictEqual(cleanDescription(anime.description), 'Line one\n\nItalic & more');
 });
@@ -64,7 +64,7 @@ test('stream list: Original and Dub with subtitles; default templates; tags when
     { track: 'dub', providers: [{ provider: 'anikoto', subtitles: [{ language: 'en', file: 'https://s/dub.vtt' }], servers: [{ server: 'c', headers: { Referer: 'https://m/' }, streams: [{ url: 'https://h/3.m3u8' }] }] }] }
   ] };
   const infoFor = p => (p.t === 'original' ? { tags: { resolution: '1080p', tags: ['1080p', 'HEVC'] }, provider: 'icarus' } : null);
-  const streams = buildStreams(playback, { id: 'abc', episode: 2, durationMinutes: 24, service, proxy, infoFor });
+  const streams = buildStreams(playback, { id: 'abc', episode: 2, durationMinutes: 24, service, proxy, infoFor, subsMode: 'stremio' });
   assert.deepStrictEqual(streams.map(s => s.name), ['Miruro\nOriginal 1080p', 'Miruro\nDub']);
   assert.strictEqual(streams[0].title, '🇯🇵 Japanese audio\n1080p HEVC\n⌚ 24 min');
   const play = proxy.verifyPayload(streams[0].url.split('/play/')[1].split('/')[0]);
@@ -78,6 +78,14 @@ test('stream list: Original and Dub with subtitles; default templates; tags when
   assert.strictEqual(custom[0].name, 'Miruro 1080p');
   assert.strictEqual(custom[0].title, 'Original | icarus | 1 subtitles');
   assert.strictEqual(custom[0].subtitles, undefined, 'playlist-only subtitles are not sent to Stremio');
+  const skip = buildStreams(playback, {
+    id: 'abc', episode: 2, service, proxy, skip: 'intro', subsMode: 'stremio',
+    descTemplate: '{skip}', infoFor: () => ({ skip: { intro: [0, 90], outro: [1460, 1550] } })
+  });
+  assert.strictEqual(skip[0].subtitles, undefined, 'skipped playback uses in-stream subtitle timestamps');
+  assert.strictEqual(skip[0].title, 'Intro 0:00-1:30, Outro 24:20-25:50');
+  const skipToken = proxy.verifyPayload(skip[0].url.split('/play/')[1].split('/')[0]);
+  assert.deepStrictEqual([skipToken.sk, skipToken.s], ['intro', 'playlist']);
   const burnedOnly = { tracks: [playback.tracks[0]] };
   assert.match(buildStreams(burnedOnly, { id: 'abc', episode: 2, service, proxy })[0].title, /^🇯🇵 Japanese audio, English subtitles burned in/);
   const ordered = buildStreams(playback, { id: 'abc', episode: 2, service, proxy, order: ['dub', 'original', 'multi'], country: 'KR' });
@@ -96,7 +104,7 @@ test('parseUserConfig: defaults, unknown values, templates', () => {
   const { parseUserConfig } = require('../lib/constants');
   const { DEFAULT_NAME, DEFAULT_DESCRIPTION } = require('../lib/transformers/stream_format');
   const d = parseUserConfig({});
-  assert.deepStrictEqual(d, { audio: 'all', route: null, shelves: ['trending', 'popular', 'top', 'newest', 'airing', 'movies'], quality: 'auto', order: ['original', 'dub'], subs: 'both', name: DEFAULT_NAME, desc: DEFAULT_DESCRIPTION });
+  assert.deepStrictEqual(d, { audio: 'all', route: null, shelves: ['trending', 'popular', 'top', 'newest', 'airing', 'movies'], quality: 'auto', order: ['original', 'dub'], subs: 'playlist', skip: 'off', name: DEFAULT_NAME, desc: DEFAULT_DESCRIPTION });
   assert.deepStrictEqual(parseUserConfig({ order: 'multi,dub,bogus,dub' }).order, ['multi', 'dub']);
   const c = parseUserConfig({ shelves: 'updated,bogus', route: 'direct', audio: 'dub', quality: '720', subs: 'stremio', name: '{addon}\\n{resolution}', desc: 'x'.repeat(400) });
   assert.deepStrictEqual([c.shelves, c.route, c.audio, c.quality, c.subs], [['updated'], 'direct', 'dub', '720', 'stremio']);
@@ -134,7 +142,7 @@ test('direct streams: one entry per https header group, /play URLs with proxyHea
   assert.strictEqual(streams[1].behaviorHints.proxyHeaders.request.Referer, 'https://m/');
   assert.strictEqual(streams[1].behaviorHints.proxyHeaders.request['User-Agent'], undefined, 'player UA must reach /play');
   assert.strictEqual(streams[1].behaviorHints.notWebReady, true);
-  assert.ok(streams.every(s => s.subtitles?.length), 'every entry carries subtitles');
+  assert.ok(streams.every(s => !s.subtitles), 'default subtitles use the playlist only');
 });
 
 test('route bases: server uses the DNS-only host, cloudflare the public URL', () => {
@@ -173,4 +181,46 @@ test('meta: trimmed trailer ids, sized TMDB images, upcoming episode', () => {
 test('episodes listed beyond the available count are marked upcoming', () => {
   const m = toFullMeta({ ...anime, episode_counts: { sub: 2 } }, [1, 2, 3, 4].map(n => ({ episode_number: n, aired_on: '2027-01-0' + n })));
   assert.deepStrictEqual(m.videos.map(v => v.available), [undefined, undefined, false, false]);
+});
+
+test('full meta credits Japanese voice actors in main-role order and labels rating sources', () => {
+  const series = { ...anime, mal_score: 9.24, external_ids: { anilist: ['12'], mal: ['34'] } };
+  const characters = [
+    { name: { full: 'Supporting' }, role: 'SUPPORTING', voice_actors: [{ name: 'Actor B', language: 'Japanese' }] },
+    { name: { full: 'Lead' }, role: 'MAIN', voice_actors: [
+      { name: 'Dub Actor', language: 'English' },
+      { name: 'Actor A', language: 'Japanese', image_url: 'https://img/a.jpg' }
+    ] }
+  ];
+  const meta = toFullMeta(series, [], { characters });
+  assert.strictEqual(meta.imdbRating, undefined);
+  assert.deepStrictEqual(meta.links.filter(link => link.category === 'Ratings'), [
+    { name: 'AniList 9.1', category: 'Ratings', url: 'https://anilist.co/anime/12' },
+    { name: 'MAL 9.24', category: 'Ratings', url: 'https://myanimelist.net/anime/34' }
+  ]);
+  assert.deepStrictEqual(meta.cast, ['Actor A', 'Actor B']);
+  assert.deepStrictEqual(meta.app_extras.cast, [
+    { name: 'Actor A', character: 'Lead', photo: 'https://img/a.jpg' },
+    { name: 'Actor B', character: 'Supporting', photo: null }
+  ]);
+});
+
+test('IMDb video mappings require one verified season with sequential episode rows and no split', () => {
+  const series = { ...anime, external_ids: { imdb: ['tt123'] } };
+  const eps = [
+    { episode_number: 1, absolute_number: 13, aired_season_number: 2 },
+    { episode_number: 2, absolute_number: 14, aired_season_number: 2 }
+  ];
+  const map = video => [video.imdb_id, video.imdbSeason, video.imdbEpisode];
+  const full = toFullMeta(series, eps);
+  assert.deepStrictEqual(full.videos.map(map), [
+    ['tt123', 2, 1], ['tt123', 2, 2], [undefined, undefined, undefined]
+  ]);
+  for (const meta of [
+    toFullMeta({ ...series, title: { english: 'Series Part 2' } }, eps),
+    toFullMeta(series, [{ ...eps[0], absolute_number: 1, aired_season_number: 1 }, eps[1]]),
+    toFullMeta(series, [eps[1]])
+  ]) {
+    assert.ok(meta.videos.every(v => v.imdb_id === undefined));
+  }
 });
