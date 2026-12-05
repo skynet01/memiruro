@@ -94,7 +94,7 @@ test('stream handler: every route returns /play URLs; direct adds proxyHeaders; 
 
   const server = await handler.handle({ type: 'anime', id: 'miruro:x:1', config: {} });
   assert.match(server.streams[0].url, /^https:\/\/direct\/play\//);
-  assert.strictEqual(server.streams[0].title, 'English dub\n⌚ 24 min');
+  assert.strictEqual(server.streams[0].title, '🇬🇧 English dub\n⌚ 24 min');
   const cf = await handler.handle({ type: 'anime', id: 'miruro:x:1', config: { route: 'cloudflare' } });
   assert.match(cf.streams[0].url, /^https:\/\/cf\/play\//);
   const direct = await handler.handle({ type: 'anime', id: 'miruro:x:1', config: { route: 'direct', quality: '720', subs: 'playlist' } });

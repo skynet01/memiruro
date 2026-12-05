@@ -66,7 +66,7 @@ test('stream list: Original and Dub with subtitles; default templates; tags when
   const infoFor = p => (p.t === 'original' ? { tags: { resolution: '1080p', tags: ['1080p', 'HEVC'] }, provider: 'icarus' } : null);
   const streams = buildStreams(playback, { id: 'abc', episode: 2, durationMinutes: 24, service, proxy, infoFor });
   assert.deepStrictEqual(streams.map(s => s.name), ['Miruro\nOriginal 1080p', 'Miruro\nDub']);
-  assert.strictEqual(streams[0].title, 'Japanese audio\n1080p HEVC\n⌚ 24 min');
+  assert.strictEqual(streams[0].title, '🇯🇵 Japanese audio\n1080p HEVC\n⌚ 24 min');
   const play = proxy.verifyPayload(streams[0].url.split('/play/')[1].split('/')[0]);
   assert.deepStrictEqual([play.a, play.e, play.t, play.p], ['abc', 2, 'original', 'icarus']);
   const sub = proxy.verify(streams[0].subtitles[0].url.split('/hls/')[1].split('/')[0]);
@@ -79,7 +79,12 @@ test('stream list: Original and Dub with subtitles; default templates; tags when
   assert.strictEqual(custom[0].title, 'Original | icarus | 1 subtitles');
   assert.strictEqual(custom[0].subtitles, undefined, 'playlist-only subtitles are not sent to Stremio');
   const burnedOnly = { tracks: [playback.tracks[0]] };
-  assert.match(buildStreams(burnedOnly, { id: 'abc', episode: 2, service, proxy })[0].title, /^Japanese audio, English subtitles burned in/);
+  assert.match(buildStreams(burnedOnly, { id: 'abc', episode: 2, service, proxy })[0].title, /^🇯🇵 Japanese audio, English subtitles burned in/);
+  const ordered = buildStreams(playback, { id: 'abc', episode: 2, service, proxy, order: ['dub', 'original', 'multi'], country: 'KR' });
+  assert.deepStrictEqual(ordered.map(s => s.name), ['Miruro\nDub', 'Miruro\nOriginal', 'Miruro\nMulti-audio']);
+  assert.match(ordered[1].title, /^🇰🇷 Korean audio/);
+  assert.match(ordered[2].title, /^🇰🇷🇬🇧 Korean \+ English audio/);
+  assert.ok(ordered[2].candidate, 'multi entry is a candidate until proven');
 });
 
 test('label helpers', () => {
@@ -91,7 +96,8 @@ test('parseUserConfig: defaults, unknown values, templates', () => {
   const { parseUserConfig } = require('../lib/constants');
   const { DEFAULT_NAME, DEFAULT_DESCRIPTION } = require('../lib/transformers/stream_format');
   const d = parseUserConfig({});
-  assert.deepStrictEqual(d, { audio: 'all', route: null, shelves: ['trending', 'popular', 'top', 'newest', 'airing', 'movies'], quality: 'auto', subs: 'both', name: DEFAULT_NAME, desc: DEFAULT_DESCRIPTION });
+  assert.deepStrictEqual(d, { audio: 'all', route: null, shelves: ['trending', 'popular', 'top', 'newest', 'airing', 'movies'], quality: 'auto', order: ['original', 'dub'], subs: 'both', name: DEFAULT_NAME, desc: DEFAULT_DESCRIPTION });
+  assert.deepStrictEqual(parseUserConfig({ order: 'multi,dub,bogus,dub' }).order, ['multi', 'dub']);
   const c = parseUserConfig({ shelves: 'updated,bogus', route: 'direct', audio: 'dub', quality: '720', subs: 'stremio', name: '{addon}\\n{resolution}', desc: 'x'.repeat(400) });
   assert.deepStrictEqual([c.shelves, c.route, c.audio, c.quality, c.subs], [['updated'], 'direct', 'dub', '720', 'stremio']);
   assert.strictEqual(c.name, '{addon}\n{resolution}');
@@ -140,4 +146,26 @@ test('route bases: server uses the DNS-only host, cloudflare the public URL', ()
   assert.strictEqual(withStream.baseForHost('ai.example.com'), 'https://ai.example.com/miruro/tok');
   const noStream = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
   assert.strictEqual(noStream.baseForRoute('server'), 'https://pub');
+});
+
+test('baseForHost matches the stream host with or without the forwarded port', () => {
+  const HlsProxy = require('../lib/services/hls_proxy');
+  const p = new HlsProxy({ secret: 'x', baseUrl: () => 'https://ai.example.com/miruro/tok', streamBaseUrl: () => 'https://direct.example.com:49265', ttlSeconds: 60 });
+  assert.strictEqual(p.baseForHost('direct.example.com'), 'https://direct.example.com:49265');
+  assert.strictEqual(p.baseForHost('direct.example.com:49265'), 'https://direct.example.com:49265');
+  assert.strictEqual(p.baseForHost('direct.example.com:8080'), 'https://ai.example.com/miruro/tok');
+  assert.strictEqual(p.baseForHost('ai.example.com'), 'https://ai.example.com/miruro/tok');
+});
+
+test('meta: trimmed trailer ids, sized TMDB images, upcoming episode', () => {
+  const m = toFullMeta({ ...anime, trailer_youtube_id: 'LHtdKWJdif4\t', background_url: 'https://image.tmdb.org/t/p/original/bg.jpg',
+    status: 'RELEASING', next_airing: { episode_number: 4, air_at: '2026-12-12T14:00:00.000Z' } },
+  [{ episode_number: 1, thumbnail_url: 'https://image.tmdb.org/t/p/original/s1.jpg' }]);
+  assert.deepStrictEqual(m.trailers, [{ source: 'LHtdKWJdif4', type: 'Trailer' }]);
+  assert.deepStrictEqual(m.trailerStreams, [{ title: 'Trailer', ytId: 'LHtdKWJdif4' }]);
+  assert.strictEqual(m.background, 'https://image.tmdb.org/t/p/w1280/bg.jpg');
+  assert.strictEqual(m.landscapePoster, m.background);
+  assert.strictEqual(m.videos[0].thumbnail, 'https://image.tmdb.org/t/p/w500/s1.jpg');
+  const last = m.videos[m.videos.length - 1];
+  assert.deepStrictEqual([last.episode, last.released, last.available], [4, '2026-12-12T14:00:00.000Z', false]);
 });

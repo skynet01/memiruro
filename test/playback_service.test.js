@@ -21,7 +21,8 @@ const playback = {
 };
 
 test('options: original and dub', () => {
-  assert.deepStrictEqual(availableOptions(playback, ['kickassanime']).map(o => o.option), ['original', 'dub']);
+  assert.deepStrictEqual(availableOptions(playback, ['kickassanime']).map(o => o.option), ['original', 'dub', 'multi']);
+  assert.ok(availableOptions(playback, ['kickassanime'])[2].candidate, 'multi-audio is only a candidate until a source proves it');
   const softOnly = { tracks: [playback.tracks[1]] };
   assert.deepStrictEqual(availableOptions(softOnly).map(o => o.option), ['original']);
   assert.strictEqual(availableOptions(softOnly)[0].softSubs, true);
@@ -204,4 +205,13 @@ test('subtitles: original uses the soft-sub set, dub its own provider or borrows
   const withDubSubs = { tracks: [...playback.tracks, { track: 'dub', providers: [{ provider: 'aniwaves', subtitles: [{ language: 'en', file: 'https://s/d.vtt' }], servers: [server('x', 'https://dub-aw/m.m3u8')] }] }] };
   const own = subtitlesForOption(withDubSubs, 'dub', ['kickassanime']);
   assert.deepStrictEqual([own.provider, own.prefer], ['aniwaves', 'aniwaves']);
+});
+
+test('multi-audio only picks a source whose playlist carries both audio languages', async () => {
+  const multiMaster = '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="ja",NAME="Japanese",DEFAULT=YES,URI="ja.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="en",NAME="English",URI="en.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="de",NAME="German",URI="de.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nv.m3u8\n';
+  const base = cdn({ delays: { 'dub-fast': 1, 'dub-slow': 30 } });
+  const fetch = async (url, init) => (url === 'https://dub-slow/m.m3u8' ? new Response(multiMaster, { status: 200 }) : base.fetch(url, init));
+  const svc = service(fetch);
+  const playlist = await svc.resolve({ a: 'x', e: 7, t: 'multi' });
+  assert.deepStrictEqual([...playlist.matchAll(/TYPE=AUDIO[^\n]*LANGUAGE="(\w+)"/g)].map(m => m[1]), ['ja', 'en'], 'German dropped, both kept');
 });

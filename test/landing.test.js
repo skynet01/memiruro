@@ -20,7 +20,7 @@ function runPage(pathname, { audio = 'all', route, shelves, routes = { server: t
   vm.runInNewContext(script, {
     location: { pathname, origin: 'https://ai.example.com' },
     document: {
-      getElementById: el,
+      getElementById: id => (id === 'entries' || id === 'previewForm' ? null : el(id)),
       querySelectorAll: sel => (sel.includes('route') ? routeInputs : sel.includes('shelf') ? shelfInputs : [])
     },
     navigator: { clipboard: { writeText: async () => {} } },

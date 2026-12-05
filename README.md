@@ -1,12 +1,12 @@
 # Miruro Stremio Addon
 
-Version 1.2.0. See [CHANGELOG.md](CHANGELOG.md).
+Version 1.3.0. See [CHANGELOG.md](CHANGELOG.md).
 
 A self-hosted Stremio addon for [Miruro](https://www.miruro.tv): anime shelves, search, genre filters, episode metadata cross-linked to AniList and MyAnimeList, and playback with Original and Dub options, subtitles you can turn on in the player, and the fastest working source picked when you press play.
 
 ## Shelves
 
-All shelves use the `anime` type and appear under Discover. On by default: Trending, Most Popular, Top Rated, Newest, Airing Now and Movies. Recently Updated is available on the configure page. Every shelf except Trending has a genre filter; search runs on Most Popular, so one query gives one row.
+All shelves use the `anime` type and appear under Discover. On by default: Trending, Most Popular, Top Rated, Newest, Airing Now and Movies. Recently Updated is available on the configure page. Every shelf except Trending has a genre filter; search runs on Most Popular, so one query gives one row. If Most Popular is hidden, a search-only catalog keeps search working.
 
 ## Playback
 
@@ -14,6 +14,9 @@ Opening an episode shows:
 
 - **Original**: original-language audio. Soft-subbed encodes come first, so subtitles are a player toggle (often 20+ languages); burned-in and raw encodes are fallbacks.
 - **Dub**: English dub, with the dub provider's own subtitles when it has any, otherwise the soft-sub set.
+- **Multi-audio** (optional): one stream with both original and English audio, switched in the player. Only shown when a source really carries both.
+
+Which entries appear, and in what order, is set on the configure page. A preview there searches a title and shows its first episode's entries with the current settings.
 
 Some sources carry several audio tracks in one stream, and players pick by their own language preference. So the served playlist keeps only original-language audio for Original and only English for Dub.
 
@@ -24,8 +27,8 @@ When you press play, the server takes that option's sources, probes up to four i
 Configure page options:
 
 - **Quality**: Auto (every variant, the player adapts), Best only, or up to 1080p / 720p / 480p. Entries show tags read from the actual stream: 4K, 1440p, 1080p, 720p, 480p, HDR, DV, HEVC, AV1.
-- **Subtitles**: in Stremio's subtitle menu, inside the stream as WebVTT tracks (so external players see them; ASS files are converted), or both (default).
-- **Name and description templates** with drop-in tags: `{addon}`, `{option}`, `{audio}`, `{burned}`, `{resolution}`, `{tags}`, `{quality}`, `{duration}`, `{provider}`, `{backup}`, `{route}`, `{subtitles}`. Lines whose tags are empty are dropped. Defaults: name `{addon}` / `{option} {resolution}`, description `{backup}` / `{audio}{burned}` / `{tags}` / `⌚ {duration}`.
+- **Subtitles**: in Stremio's subtitle menu, inside the stream as WebVTT tracks (so external players see them), or both (default). In-stream tracks are 60-second WebVTT segments with an `X-TIMESTAMP-MAP` tied to the video's first timestamp, which strict players such as AVPlayer require. ASS files are converted, dropping karaoke, drawing and animated effect layers.
+- **Name and description templates** with drop-in tags: `{addon}`, `{option}`, `{flag}`, `{audio}`, `{burned}`, `{resolution}`, `{tags}`, `{audiotags}`, `{quality}`, `{duration}`, `{provider}`, `{backup}`, `{route}`, `{subtitles}`. Lines whose tags are empty are dropped. Defaults: name `{addon}` / `{option} {resolution}`, description `{backup}` / `{flag} {audio}{burned}` / `{tags} {audiotags}` / `⌚ {duration}`.
 
 ### Playback routes
 

@@ -15,6 +15,10 @@ test('manifest lists only the configured shelves', async () => {
     const cfg = encodeURIComponent(JSON.stringify({ shelves: 'updated,popular' }));
     const custom = await (await fetch(`${base}/${cfg}/manifest.json`)).json();
     assert.deepStrictEqual(custom.catalogs.map(c => c.id), ['miruro_popular', 'miruro_updated']);
+    // Hiding Most Popular keeps search through a search-only catalog.
+    const noSearch = await (await fetch(`${base}/${encodeURIComponent(JSON.stringify({ shelves: 'trending' }))}/manifest.json`)).json();
+    assert.deepStrictEqual(noSearch.catalogs.map(c => c.id), ['miruro_trending', 'miruro_search']);
+    assert.deepStrictEqual(noSearch.catalogs[1].extra[0], { name: 'search', isRequired: true });
     const bad = await fetch(`${base}/notjson/manifest.json`);
     assert.strictEqual(bad.status, 200);
   } finally {

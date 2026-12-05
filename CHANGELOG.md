@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0 (2026-12-05)
+
+- **Subtitles now display** in strict HLS players (Apple's AVPlayer showed the tracks but rendered nothing). Every subtitle segment carries an `X-TIMESTAMP-MAP` tied to the video's real first timestamp (read from the stream), tracks are split into 60-second segments, and ASS karaoke/drawing/animated layers are dropped (one fansub track went from 818 cues in its first minute to 1). Verified in AVPlayer to the millisecond on Frieren, Jujutsu Kaisen, JJK0, One Piece, Solo Leveling and Demon Slayer, and in VLC. Stremio's own subtitle list is served as WebVTT too.
+- **Entries**: choose and order Original, Dub and the new **Multi-audio** entry (one stream with Japanese and English audio you switch in the player; only shown when a source really carries both).
+- **Preview** on the configure page: search a title and see its first episode's entries with your unsaved settings.
+- New template tags: `{flag}` (🇯🇵, 🇨🇳, 🇰🇷, 🇬🇧) and `{audiotags}` (e.g. DD+ 2.0, FLAC 2.0, AAC 5.1); both are in the default description.
+- Search stays available when Most Popular is hidden (search-only catalog).
+- Trailers work (ids arrived with a trailing tab) and are also sent as `trailerStreams`; `landscapePoster` for Nuvio; the next scheduled episode shows as upcoming.
+- Smaller artwork: TMDB backgrounds and episode stills are requested at w1280/w500 instead of original size.
+- Fixes from the Astra review: the playback deadline now covers the Miruro lookup; IMDb mapping no longer plays the wrong season for single-entry shows tagged with another season; Redis errors trip the circuit breaker; malformed catalog pages and failed episode lists aren't cached for long; finished titles are cached for 3 days (airing for 1 hour) with compact episode rows; probes test the variant the quality setting will serve; playlist memo has a byte budget; HEAD keeps the real length; subtitle downloads have a deadline; stable binge groups per provider.
+- The video host without Cloudflare now matches nginx's port-less Host header, so child URLs no longer fall back to the Cloudflare host.
+
 ## 1.2.0 (2026-12-05)
 
 - **Direct is the default route** and picks the fastest working server when you press play. Each Direct entry covers one provider's servers; `/play` returns the source playlist with absolute URLs and the Stremio app's streaming server fetches all video straight from the source with the provider headers. Apps without that streaming server, and FFmpeg 7.1+ players, automatically get the proxied playlist instead.

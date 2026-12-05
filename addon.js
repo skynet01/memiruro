@@ -59,7 +59,7 @@ const streamHandler = new StreamHandler({
 
 function catalogExtra(catalog) {
   const extra = [];
-  if (catalog.search) extra.push({ name: 'search', isRequired: false });
+  if (catalog.search) extra.push({ name: 'search', isRequired: !!catalog.searchOnly });
   if (catalog.genre) extra.push({ name: 'genre', isRequired: false, options: constants.GENRES });
   extra.push({ name: 'skip', isRequired: false });
   return extra;
@@ -80,7 +80,7 @@ const manifest = {
     // metadata addons (kitsu:, mal:, anilist:).
     { name: 'stream', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes }
   ],
-  catalogs: constants.CATALOGS.map(catalog => ({
+  catalogs: [...constants.CATALOGS, constants.SEARCH_CATALOG].map(catalog => ({
     type: constants.CONTENT_TYPE,
     id: catalog.id,
     name: catalog.name,

@@ -157,7 +157,10 @@ function createApp() {
   // Per-install manifest: only the shelves chosen on the configure page.
   const sendManifest = (rawConfig) => (req, res) => {
     const { shelves } = constants.parseUserConfig(rawConfig);
-    const keep = new Set(constants.CATALOGS.filter(c => shelves.includes(c.key)).map(c => c.id));
+    const chosen = constants.CATALOGS.filter(c => shelves.includes(c.key));
+    const keep = new Set(chosen.map(c => c.id));
+    // Keep global search even when the search shelf is hidden.
+    if (!chosen.some(c => c.search)) keep.add(constants.SEARCH_CATALOG.id);
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'max-age=3600');
     res.json({ ...addonInterface.manifest, catalogs: addonInterface.manifest.catalogs.filter(c => keep.has(c.id)) });

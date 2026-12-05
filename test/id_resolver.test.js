@@ -114,3 +114,13 @@ test('Cinemeta season 0 (specials) never maps to regular episodes', async () => 
   assert.strictEqual(await resolver.resolve('series', 'tt11:0:2'), null);
   assert.deepStrictEqual(await resolver.resolve('series', 'tt11:1:2'), { id: 'only', episode: 2 });
 });
+
+test('a single candidate tagged as season 2 is not used for S01', async () => {
+  const { resolver } = setup({
+    cinemeta: { name: 'Show', genres: ['Animation'], country: 'Japan' },
+    search: [{ id: 's2only', format: 'TV', season_year: 2026, external_ids: { imdb: ['tt12'] } }],
+    episodes: { s2only: [1, 2].map(n => ({ episode_number: n, aired_season_number: 2, absolute_number: 12 + n })) }
+  });
+  assert.strictEqual(await resolver.resolve('series', 'tt12:1:1'), null);
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt12:2:1'), { id: 's2only', episode: 1 });
+});
