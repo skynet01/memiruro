@@ -68,7 +68,7 @@ test('request retries 503 then succeeds, but not 400', async () => {
 });
 
 test('PoliteQueue caps concurrency and spaces starts', async () => {
-  const queue = new PoliteQueue({ maxConcurrent: 2, minIntervalMs: 30 });
+  const queue = new PoliteQueue({ maxConcurrent: 2, minIntervalMs: 30, burst: 1 });
   let active = 0;
   let peak = 0;
   const starts = [];
@@ -212,4 +212,23 @@ test('catalog pages are keyed by cursor so a refreshed page 0 starts a new chain
   const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: cache, sleep: async () => {} });
   await client.listAnimePage({ sort: 's' }, 2);
   assert.deepStrictEqual(keys.filter(k => k.startsWith('list:')), ['list:sort=s:first', 'list:sort=s:cx', 'list:sort=s:cxx']);
+});
+
+test('PoliteQueue: a burst of two starts at once; the high lane jumps the low one', async () => {
+  const queue = new PoliteQueue({ maxConcurrent: 1, minIntervalMs: 20, burst: 2 });
+  const order = [];
+  const job = name => () => new Promise(r => { order.push(name); setTimeout(r, 5); });
+  const runs = [queue.run(job('low1')), queue.run(job('low2')), queue.run(job('low3')), queue.run(job('click'), { priority: 'high' })];
+  await Promise.all(runs);
+  assert.deepStrictEqual(order, ['low1', 'click', 'low2', 'low3']);
+});
+
+test('PoliteQueue: high lane has its own cap, so a full low lane cannot block clicks', async () => {
+  const queue = new PoliteQueue({ maxConcurrent: 1, minIntervalMs: 0, maxWaiting: 1, maxWaitingHigh: 5 });
+  const slow = () => new Promise(r => setTimeout(r, 10));
+  const low = [queue.run(slow), queue.run(slow), queue.run(slow)];
+  const click = queue.run(slow, { priority: 'high' });
+  const lowResults = await Promise.allSettled(low);
+  assert.ok(lowResults.some(r => r.status === 'rejected'));
+  await click;
 });

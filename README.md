@@ -1,8 +1,8 @@
 # Miruro Stremio Addon
 
-Version 1.1.0. See [CHANGELOG.md](CHANGELOG.md).
+Version 1.2.0. See [CHANGELOG.md](CHANGELOG.md).
 
-A self-hosted Stremio addon for [Miruro](https://www.miruro.tv): anime shelves, search, genre filters, episode metadata cross-linked to AniList and MyAnimeList, and HLS playback with Original and Dub options.
+A self-hosted Stremio addon for [Miruro](https://www.miruro.tv): anime shelves, search, genre filters, episode metadata cross-linked to AniList and MyAnimeList, and playback with Original and Dub options, subtitles you can turn on in the player, and the fastest working source picked when you press play.
 
 ## Shelves
 
@@ -10,27 +10,40 @@ All shelves use the `anime` type and appear under Discover. On by default: Trend
 
 ## Playback
 
-Opening an episode shows up to three entries:
+Opening an episode shows:
 
-- **Original**: Japanese audio with burned-in English subtitles. Falls back to soft-subbed and raw encodes, which carry the same audio.
-- **Original + Subs**: Japanese audio with selectable subtitle tracks (often 20+ languages).
-- **Dub**: English dub.
+- **Original**: original-language audio. Soft-subbed encodes come first, so subtitles are a player toggle (often 20+ languages); burned-in and raw encodes are fallbacks.
+- **Dub**: English dub, with the dub provider's own subtitles when it has any, otherwise the soft-sub set.
 
-Each entry points at this server's `/play` route. When you click it, the server takes that option's sources for the episode, probes up to four in parallel all the way to a real media byte (master playlist, variant playlist, first 1 KB of a segment) and plays whichever answers first. If a batch fails it tries the next one; if every source fails it refetches the episode's sources once, since upstream tokens expire. Selection uses sources fetched within the last minute, because some providers' URLs expire about 90 seconds after issue. The winner is remembered for ten minutes and re-probed end to end on the next click. Sources that refuse (403/404/410) are skipped for ten minutes, ones that time out for one minute, and if every source is marked bad they are probed again anyway. Each probe has an 8 second deadline covering headers and bodies; a whole selection is capped at 40 seconds.
+Some sources carry several audio tracks in one stream, and players pick by their own language preference. So the served playlist keeps only original-language audio for Original and only English for Dub.
+
+When you press play, the server takes that option's sources, probes up to four in parallel all the way to real media bytes (master playlist, variant playlist, the first bytes of a segment) and uses whichever answers first. If a batch fails it tries the next; if every source fails it refetches the episode's sources once, since some providers' URLs expire about 90 seconds after issue. Probing starts as soon as the episode's stream list opens, and a winner from the last minute is reused without probing, so playback usually starts within a few milliseconds of the click. Sources that refuse (403/404/410) are skipped for ten minutes, ones that time out for one minute. Each probe has an 8 second deadline; a whole selection is capped at 40 seconds.
+
+### Quality, subtitles and labels
+
+Configure page options:
+
+- **Quality**: Auto (every variant, the player adapts), Best only, or up to 1080p / 720p / 480p. Entries show tags read from the actual stream: 4K, 1440p, 1080p, 720p, 480p, HDR, DV, HEVC, AV1.
+- **Subtitles**: in Stremio's subtitle menu, inside the stream as WebVTT tracks (so external players see them; ASS files are converted), or both (default).
+- **Name and description templates** with drop-in tags: `{addon}`, `{option}`, `{audio}`, `{burned}`, `{resolution}`, `{tags}`, `{quality}`, `{duration}`, `{provider}`, `{backup}`, `{route}`, `{subtitles}`. Lines whose tags are empty are dropped. Defaults: name `{addon}` / `{option} {resolution}`, description `{backup}` / `{audio}{burned}` / `{tags}` / `⌚ {duration}`.
 
 ### Playback routes
 
 Chosen on the configure page:
 
-| Route | Video path | Works in | Source choice |
-| --- | --- | --- | --- |
-| Through my server (default with `STREAM_PUBLIC_URL`) | Addon server on a DNS-only host, no Cloudflare | Every Stremio app | Fastest on click, automatic fallback |
-| Through my server, via Cloudflare | Addon server behind `PUBLIC_URL` | Every Stremio app | Fastest on click, automatic fallback |
-| Direct | Source to your device, via Stremio's built-in streaming server and `behaviorHints.proxyHeaders` | Desktop, Android, Android TV | Fastest when the list opens, plus up to two backup entries |
+| Route | Video path | Notes |
+| --- | --- | --- |
+| Direct (default) | Source to your device | Uses the streaming server built into the Stremio apps for desktop, Android and Android TV. One entry per header group (in practice per provider); the server picks the fastest working server in it on click |
+| Through my server | Addon server on a DNS-only host, no Cloudflare | Needs `STREAM_PUBLIC_URL`. Works in every app |
+| Through my server, via Cloudflare | Addon server behind `PUBLIC_URL` | Works in every app |
 
-In Direct mode the stream list is cached for 60 seconds only, because some providers' URLs expire within minutes. Subtitles always go through the server (they need headers Stremio can't send, and they are tiny).
+How Direct works: each entry's URL is this server's `/play`, with the provider's headers in `behaviorHints.proxyHeaders`. Stremio's streaming server fetches it through its local `/proxy`, attaching those headers. `/play` sees them, picks the fastest source needing exactly those headers, and returns a master playlist of absolute source URLs. Stremio's proxy rewrites every one of them to carry the headers, so all video comes straight from the source and the addon serves a few KB per play. If `/play` is fetched without those headers (an app with no built-in streaming server, such as web or iOS), or by FFmpeg 7.1+ (which refuses the sources' `.jpg` segment names), the same entry falls back to the proxied route for that play. This was verified against Stremio's streaming server v4.23.0.
 
-Stream hosts need a provider-specific `Referer`/`Origin` on every playlist, segment and subtitle, which most Stremio players can't send. So playback goes through the signed `/hls` proxy: each URL carries an HMAC-signed token (target, headers, resource kind, expiry), playlists are rewritten so child URLs are signed too, and byte ranges pass through. The proxy only fetches URLs the addon minted or found in a playlist it fetched, and refuses any hop (including redirects) that resolves to a private or loopback address; the check runs inside the connection's DNS lookup, so DNS rebinding can't bypass it. Only media content types are passed through, with `nosniff` and a sandbox CSP. Signed URLs last 24 hours. All video bandwidth flows through the server.
+Subtitles always go through the server: Stremio can't send headers for subtitle files, and they are tiny.
+
+### The signed proxy
+
+Stream hosts need a provider-specific `Referer`/`Origin` on every playlist, segment and subtitle. On the proxied routes (and the Direct fallback) playback goes through the signed `/hls` proxy: each URL carries an HMAC-signed token (target, headers, resource kind, expiry), playlists are rewritten so child URLs are signed too, and byte ranges pass through. The proxy only fetches URLs the addon minted or found in a playlist it fetched, and refuses any hop (including redirects) that resolves to a private or loopback address; the check runs inside the connection's DNS lookup, so DNS rebinding can't bypass it. Only media content types are passed through, with `nosniff` and a sandbox CSP. Signed URLs last 24 hours.
 
 The `kickassanime` provider is excluded by default because its segment host rejects non-browser clients.
 
@@ -75,7 +88,7 @@ npm install
 HLS_PROXY_SECRET=$(openssl rand -hex 32) npm start
 ```
 
-Install in Stremio from `http://<host>:61328/manifest.json`, or open `/configure` to choose shelves, audio (everything, original only, dub only) and the playback route.
+Install in Stremio from `http://<host>:61328/manifest.json`, or open `/configure` to choose shelves, audio (everything, original only, dub only) and the playback route. Reopening `/configure` from an installed addon starts from its current choices.
 
 Behind a reverse proxy with a path prefix (for example `https://example.com/miruro/<token>/`), strip the prefix in the proxy and set `PUBLIC_URL` to the full prefixed URL. Startup logs print only the origin, so the token stays out of logs.
 
@@ -89,14 +102,15 @@ To keep video off a CDN like Cloudflare, add a DNS-only hostname that reaches th
 | `PUBLIC_URL` | `http://127.0.0.1:<port>` | Public base URL, including any path prefix |
 | `HLS_PROXY_SECRET` | random per start | Signs `/hls` and `/play` URLs; set it so URLs survive restarts |
 | `STREAM_PUBLIC_URL` | none | Second base for `/play` and `/hls` that skips Cloudflare (a DNS-only hostname to this server). Enables the "Through my server" route |
-| `DEFAULT_ROUTE` | `server` if `STREAM_PUBLIC_URL` is set, else `cloudflare` | Route used when the install URL doesn't choose one (`server`, `cloudflare`, `direct`) |
+| `DEFAULT_ROUTE` | `direct` | Route used when the install URL doesn't choose one (`direct`, `server`, `cloudflare`) |
+| `ADDON_PASSWORD` | none | Locks the configure page and every Stremio route. Unlocking puts an access key derived from the password into the install URL; changing the password revokes existing installs. Unlock attempts are rate-limited. Set `HLS_PROXY_SECRET` too, or keys change on restart |
 | `EXCLUDED_PROVIDERS` | `kickassanime` | Comma-separated providers to skip |
 | `MIRURO_MIRRORS` | the four official mirrors | Comma-separated base URLs |
 | `MIRURO_MAX_CONCURRENT` | `2` | Upstream requests in flight |
 | `MIRURO_MIN_INTERVAL_MS` | `250` | Minimum gap between upstream request starts |
 | `CACHE_REDIS_URL` | none | Redis for the L2 cache |
-| `RATE_LIMIT_ENABLED`, `SLOW_DOWN_ENABLED` | `true` | Per-IP limits (in memory). Disable behind Cloudflare without a real-IP setup, where every viewer shares an edge IP |
-| `RATE_LIMIT_MAX` | `300` per 15 min | General limit; `/hls` and `/play` share `RATE_LIMIT_HLS_MAX` (600/min) |
+| `RATE_LIMIT_ENABLED`, `SLOW_DOWN_ENABLED` | `true` | Per-client limits (in memory). Clients are keyed by `CF-Connecting-IP` on the `PUBLIC_URL` host (plus any `TRUSTED_CF_HOSTS`) and by IP elsewhere; private-network clients (other containers, localhost) are exempt |
+| `RATE_LIMIT_MAX` | `600` per 15 min | General limit; `/hls` and `/play` share `RATE_LIMIT_HLS_MAX` (600/min) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`, `silent` |
 
 ## Tests
@@ -106,4 +120,4 @@ npm test                      # unit tests
 npm run smoke -- <base-url>   # end-to-end gate against a running instance
 ```
 
-The smoke test checks the default shelves (plus genre filter, page 2 and search), a poster, metadata and cross-links, and for each playback option: source selection time, the variant playlist, a ranged segment request (206 with bytes), the first subtitle and a repeat click. It then checks the Cloudflare and Direct routes (Direct by fetching a segment straight from the source with the advertised headers), a custom shelf selection, IMDb, Kitsu, MAL and AniList IDs, and that a non-anime IMDb title returns nothing.
+The smoke test checks the default shelves (plus genre filter, page 2 and search), a poster, metadata and cross-links, and for each playback option: source selection time, the variant playlist, a ranged segment request (206 with bytes), the first subtitle and a repeat click. It then checks the Cloudflare and Direct routes (Direct by requesting `/play` with the entry's headers, as Stremio's proxy does, and fetching a segment straight from the source; and that the same entry falls back to proxying without those headers), a custom shelf selection, IMDb, Kitsu, MAL and AniList IDs, and that a non-anime IMDb title returns nothing.

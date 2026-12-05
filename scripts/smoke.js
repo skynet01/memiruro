@@ -55,16 +55,21 @@ const json = async (path) => (await get(path)).json();
   const { streams = [] } = await json(`/stream/anime/${video.id}.json`);
   ok(streams.length > 0, `streams for ${video.id}: ${streams.length}`);
   ok(streams.every(s => /⌚ \d+ min/.test(s.title)), 'every stream title has a duration label');
-  const options = streams.map(s => s.name.split('\n')[1]);
+  const options = streams.map(s => `${s.name.split('\n')[1]}${/^Backup/.test(s.title) ? ' (backup)' : ''}`);
   console.log(`      options: ${options.join(', ')}`);
-  ok(options.includes('Original') || options.includes('Original + Subs'), 'an Original option is offered');
-  ok(options.includes('Dub'), 'a Dub option is offered (Frieren has a dub)');
+  ok(options.some(o => /^Original/.test(o)), 'an Original option is offered');
+  ok(options.some(o => /^Dub/.test(o)), 'a Dub option is offered (Frieren has a dub)');
+  ok(streams.every(s => s.subtitles?.length), 'every entry carries subtitles');
+  ok(streams.some(s => /\b(4K|1440p|1080p|720p|480p)\b/.test(s.name)), 'at least one entry shows a quality tag');
 
   let played = 0;
   for (const s of streams) {
     const started = Date.now();
     const pl = await get(s.url);
     const text = await pl.text();
+    const subTracks = (text.match(/TYPE=SUBTITLES/g) || []).length;
+    const audioLangs = [...text.matchAll(/TYPE=AUDIO[^\n]*LANGUAGE="([^"]+)"/g)].map(m => m[1]);
+    console.log(`      playlist: ${subTracks} subtitle tracks inside, audio languages: ${audioLangs.join(',') || 'single track'}`);
     if (!ok(pl.ok && text.startsWith('#EXTM3U'), `${s.name.split('\n')[1]}: source picked in ${Date.now() - started}ms (${pl.status})`)) continue;
     let mediaPlaylist = text;
     let mediaUrl = text.split('\n').find(l => l && !l.startsWith('#'));
@@ -101,19 +106,26 @@ const json = async (path) => (await get(path)).json();
   const started = Date.now();
   const direct = await json(`${cfgPath({ route: 'direct' })}/stream/anime/${video.id}.json`);
   const ds = direct.streams || [];
-  ok(ds.length > 0 && ds.every(s => s.behaviorHints?.proxyHeaders && s.behaviorHints.notWebReady), `direct route: ${ds.length} upstream streams with proxyHeaders (${Date.now() - started}ms): ${ds.map(s => s.name.split('\n')[1]).join(', ')}`);
-  // Simulate Stremio's streaming-server proxy: the headers go on every request.
-  for (const s of ds.filter(x => !/ \d$/.test(x.name.split('\n')[1]))) {
+  ok(ds.length > 0 && ds.every(s => s.behaviorHints?.proxyHeaders && s.behaviorHints.notWebReady && /\/play\//.test(s.url)),
+    `direct route: ${ds.length} entries with proxyHeaders (${Date.now() - started}ms): ${ds.map(s => s.name.split('\n')[1]).join(', ')}`);
+  // Simulate Stremio's streaming-server proxy: the entry's headers go on every request,
+  // /play answers with absolute source URLs, and the video comes from the source.
+  for (const s of ds.filter(x => !/^Backup/.test(x.title))) {
     const headers = s.behaviorHints.proxyHeaders.request;
+    const t0 = Date.now();
     const master = await (await fetch(s.url, { headers })).text();
-    let mediaUrl = new URL(master.split('\n').find(l => l && !l.startsWith('#')), s.url).toString();
-    let media = master;
+    const first = master.split('\n').find(l => l && !l.startsWith('#')) || '';
+    const absolute = /^https?:\/\//.test(first) && !first.includes('/hls/');
+    let mediaUrl = first;
     if (/#EXT-X-STREAM-INF/.test(master)) {
-      media = await (await fetch(mediaUrl, { headers })).text();
+      const media = await (await fetch(mediaUrl, { headers })).text();
       mediaUrl = new URL(media.split('\n').find(l => l && !l.startsWith('#')), mediaUrl).toString();
     }
     const seg = await fetch(mediaUrl, { headers: { ...headers, Range: 'bytes=0-1023' } });
-    ok(seg.status === 206 || seg.status === 200, `  direct ${s.name.split('\n')[1]}: segment ${seg.status} straight from the source`);
+    ok(absolute && (seg.status === 206 || seg.status === 200),
+      `  direct ${s.name.split('\n')[1]}: picked in ${Date.now() - t0}ms, source URLs ${absolute ? 'absolute' : 'PROXIED'}, segment ${seg.status} from ${new URL(mediaUrl).host}`);
+    const fallback = await (await fetch(s.url)).text();
+    ok(/\/hls\//.test(fallback), '  without Stremio proxy headers the same entry falls back to proxying');
   }
 
   const shelves = await json(`${cfgPath({ shelves: 'popular,updated' })}/manifest.json`);

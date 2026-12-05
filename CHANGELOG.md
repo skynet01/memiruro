@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 (2026-12-05)
+
+- **Direct is the default route** and picks the fastest working server when you press play. Each Direct entry covers one provider's servers; `/play` returns the source playlist with absolute URLs and the Stremio app's streaming server fetches all video straight from the source with the provider headers. Apps without that streaming server, and FFmpeg 7.1+ players, automatically get the proxied playlist instead.
+- **Right audio track**: some sources carry several dubs in one stream and players picked by their own language preference (Jujutsu Kaisen 0 played English with burned-in subs). Original now keeps only original-language audio, Dub only English.
+- **Subtitles everywhere**: Original prefers soft-subbed encodes (subtitles are a player toggle) and only falls back to burned-in; Dub carries subtitles too. Subtitles are also embedded in the stream as WebVTT tracks (ASS converted), so external players see them. Configurable: both, Stremio only, or in-stream only.
+- **Quality**: setting for Auto, Best, or up to 1080p/720p/480p. Entries show tags (4K, 1080p, HDR, DV, HEVC, AV1) from the actual stream.
+- **Name and description templates** on the configure page, with drop-in tags. Descriptions no longer repeat "auto fallback" or subtitles unless they are burned in.
+- **Faster start**: source selection starts when the episode list opens (one per option), a winner from the last minute is reused without probing (repeat clicks take a few ms), the probed variant playlist is served from memory, upstream connections stay warm (HTTP/2, keep-alive, pings), and clicks have their own upstream queue lane ahead of catalog traffic.
+- **Instance password** (`ADDON_PASSWORD`) for the configure page and every Stremio route; only wrong unlock attempts count toward the limit.
+- Proxied segments are named `.ts` (sources disguise them as `.jpg`, which FFmpeg 7.1+ refuses). Subtitle languages are normalised.
+- Reliability: bounded waits for source selection, failure-streak brake on prewarm, source-age cap for reused winners, Cloudflare-aware rate limiting (internal Docker clients exempt), larger libuv thread pool, keep-alive timeouts above nginx's, crash logging, backpressure-aware stall detection, 7-day `/play` tokens.
+- Removed: separate "Original + Subs" entry.
+
 ## 1.1.0 (2026-12-05)
 
 - Configure page: pick which shelves appear, the audio preference and the playback route. Only non-default choices go into the install URL.

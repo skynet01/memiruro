@@ -5,9 +5,11 @@ RUN npm ci --omit=dev
 
 FROM node:22-slim
 WORKDIR /usr/src/app
+# More libuv threads: every CDN probe does a DNS lookup on this pool.
 ENV NODE_ENV=production \
     LOG_LEVEL=info \
-    PORT=61328
+    PORT=61328 \
+    UV_THREADPOOL_SIZE=16
 COPY --from=deps /usr/src/app/node_modules ./node_modules
 COPY package.json addon.js server.js ./
 COPY lib ./lib

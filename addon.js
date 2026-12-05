@@ -19,6 +19,9 @@ let proxySecret = config.streams.proxySecret;
 if (!proxySecret) {
   proxySecret = crypto.randomBytes(32).toString('hex');
   logger.warn('HLS_PROXY_SECRET not set; using a random secret. Stream URLs handed out before a restart will stop working.');
+  if (config.access.password) {
+    logger.warn('ADDON_PASSWORD is set without HLS_PROXY_SECRET: install URLs will stop working after every restart.');
+  }
 }
 
 const apiClient = new MiruroApiClient(config, logger);
@@ -117,3 +120,4 @@ module.exports.apiClient = apiClient;
 module.exports.hlsProxy = hlsProxy;
 module.exports.playbackService = playbackService;
 module.exports.publicOrigin = publicOrigin;
+module.exports.access = require('./lib/middleware/access').createAccess({ password: config.access.password, secret: proxySecret, logger });

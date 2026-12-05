@@ -19,11 +19,18 @@ const logger = require('./lib/logger');
 const addonInterface = require('./addon');
 const landingHtml = require('./lib/templates/landing_template');
 const { setProxyHeaders } = require('./lib/services/hls_proxy');
+const PlaybackService = require('./lib/services/playback_service');
 const {
   createGeneralRateLimiter,
   createHlsProxyRateLimiter,
   createGeneralSlowDown
 } = require('./lib/middleware/rate_limit_middleware');
+
+process.on('uncaughtException', (err) => {
+  // State may be corrupt: log and exit; Docker restarts the container.
+  logger.error('Uncaught exception, exiting', { error: err?.message, stack: err?.stack });
+  setTimeout(() => process.exit(1), 100).unref();
+});
 
 process.on('unhandledRejection', (reason) => {
   const message = reason instanceof Error ? reason.message : String(reason);
@@ -55,6 +62,11 @@ function requestLogger(req, res, next) {
   next();
 }
 
+function strictFfmpeg(userAgent) {
+  const m = String(userAgent || '').match(/Lavf\/(\d+)\.(\d+)/);
+  return !!m && (Number(m[1]) > 61 || (Number(m[1]) === 61 && Number(m[2]) >= 7));
+}
+
 /** GET /play/:token/:name - pick the fastest working source, serve its master playlist. */
 function playRoute({ hlsProxy, playbackService }) {
   return async (req, res) => {
@@ -65,7 +77,18 @@ function playRoute({ hlsProxy, playbackService }) {
     }
     setProxyHeaders(res);
     try {
-      const playlist = await playbackService.resolve(payload, hlsProxy.baseForHost(req.get('host')));
+      // Direct tokens: if the request carries the group's headers it came
+      // through Stremio's own proxy, which will add them to every source
+      // request, so hand out absolute source URLs. Otherwise (no built-in
+      // streaming server) fall back to proxying this play.
+      const group = PlaybackService.groupOf(payload);
+      const absolute = !!group &&
+        (req.get('referer') || '') === (group.Referer || '') &&
+        (!group.Origin || req.get('origin') === group.Origin) &&
+        // FFmpeg 7.1+ (libavformat 61.7+) refuses the sources' .jpg segment
+        // names; such players get the proxied playlist, which names them .ts.
+        !strictFfmpeg(req.get('user-agent'));
+      const playlist = await playbackService.resolve(payload, { base: hlsProxy.baseForHost(req.get('host')), absolute });
       res.status(200).type('application/vnd.apple.mpegurl').end(playlist);
     } catch (err) {
       const status = Number.isInteger(err.status) ? err.status : 502;
@@ -106,7 +129,13 @@ function createApp() {
     });
   }
 
+  // Optional password: unlock endpoint, then a guard on every Stremio route.
+  const { access } = addonInterface;
+  app.post('/unlock', express.json({ limit: '2kb' }), access.unlock);
+  app.use(access.guard);
+
   const html = landingHtml(addonInterface.manifest, {
+    locked: access.enabled,
     catalogs: constants.CATALOGS,
     routes: {
       server: !!config.server.streamUrl,
@@ -153,6 +182,10 @@ if (require.main === module) {
     logger.info(`Public origin: ${addonInterface.publicOrigin()}`);
     addonInterface.apiClient.startMirrorProbes();
   });
+  // Longer than nginx's upstream keep-alive, so nginx never reuses a socket
+  // Node is closing (which shows up as a 502 on /play).
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
   server.on('error', (err) => {
     logger.error('Server error', { error: err.message });
     process.exit(1);
@@ -168,4 +201,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { createApp, redactPath };
+module.exports = { createApp, redactPath, strictFfmpeg };

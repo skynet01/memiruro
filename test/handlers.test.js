@@ -76,26 +76,32 @@ test('stream handler resolves ids and honours the audio config', async () => {
   assert.ok(res.cacheMaxAge <= 600);
 });
 
-test('stream handler: route picks the /play base; direct returns ranked upstream URLs', async () => {
+test('stream handler: every route returns /play URLs; direct adds proxyHeaders; one prewarm per option', async () => {
   const api = {
     async getPlayback() {
       return { tracks: [{ track: 'dub', providers: [{ provider: 'icarus', servers: [{ server: 's', headers: { Referer: 'https://r/' }, streams: [{ url: 'https://h/b.m3u8' }] }] }] }] };
     },
-    async getAnime() { return null; }
+    async getAnime() { return { episode_duration_minutes: 24 }; }
   };
   const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://cf', streamBaseUrl: () => 'https://direct', ttlSeconds: 60 });
   const PlaybackService = require('../lib/services/playback_service');
   const playback = new PlaybackService({ api, proxy, logger });
-  playback.rankDirect = async () => [{ provider: 'icarus', url: 'https://h/b.m3u8', headers: { Referer: 'https://r/' } }];
+  const warmed = [];
+  playback.prewarm = (p) => { warmed.push(p); return null; };
   const resolver = { resolve: async () => ({ id: 'x', episode: 1 }) };
   const cfg = { ...config, streams: { ...config.streams, defaultRoute: 'server' } };
   const handler = new StreamHandler({ api, logger, config: cfg, proxy, playback, resolver });
 
   const server = await handler.handle({ type: 'anime', id: 'miruro:x:1', config: {} });
   assert.match(server.streams[0].url, /^https:\/\/direct\/play\//);
+  assert.strictEqual(server.streams[0].title, 'English dub\n⌚ 24 min');
   const cf = await handler.handle({ type: 'anime', id: 'miruro:x:1', config: { route: 'cloudflare' } });
   assert.match(cf.streams[0].url, /^https:\/\/cf\/play\//);
-  const direct = await handler.handle({ type: 'anime', id: 'miruro:x:1', config: { route: 'direct' } });
-  assert.strictEqual(direct.streams[0].url, 'https://h/b.m3u8');
-  assert.strictEqual(direct.cacheMaxAge, 60);
+  const direct = await handler.handle({ type: 'anime', id: 'miruro:x:1', config: { route: 'direct', quality: '720', subs: 'playlist' } });
+  assert.match(direct.streams[0].url, /^https:\/\/direct\/play\//);
+  assert.strictEqual(direct.streams[0].behaviorHints.proxyHeaders.request.Referer, 'https://r/');
+  const payload = proxy.verifyPayload(direct.streams[0].url.split('/play/')[1].split('/')[0]);
+  assert.deepStrictEqual(PlaybackService.groupOf(payload), { Referer: 'https://r/' });
+  assert.deepStrictEqual([payload.q, payload.s, payload.du], ['720', 'playlist', 1440]);
+  assert.strictEqual(warmed.length, 3, 'one prewarm per option per list');
 });

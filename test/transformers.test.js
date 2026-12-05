@@ -52,26 +52,34 @@ test('single-episode titles get defaultVideoId', () => {
   assert.strictEqual(toFullMeta(movie, []).behaviorHints.defaultVideoId, 'miruro:abc_DEF-1:1');
 });
 
-test('stream list: one entry per option, /play URLs, proxied subtitles', () => {
+test('stream list: Original and Dub with subtitles; default templates; tags when known', () => {
   const HlsProxy = require('../lib/services/hls_proxy');
   const PlaybackService = require('../lib/services/playback_service');
+  const { buildStreams } = require('../lib/transformers/stream_transformer');
   const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
   const service = new PlaybackService({ api: {}, proxy, logger: console });
   const playback = { tracks: [
     { track: 'sub', providers: [{ provider: 'icarus', servers: [{ server: 'a', headers: {}, streams: [{ url: 'https://h/1.m3u8' }] }] }] },
     { track: 'ssub', providers: [{ provider: 'icarus', subtitles: [{ language: 'en', file: 'https://s/en.vtt', label: 'English' }], servers: [{ server: 'b', headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/2.m3u8' }] }] }] },
-    { track: 'dub', providers: [{ provider: 'anikoto', servers: [{ server: 'c', headers: {}, streams: [{ url: 'https://h/3.m3u8' }] }] }] }
+    { track: 'dub', providers: [{ provider: 'anikoto', subtitles: [{ language: 'en', file: 'https://s/dub.vtt' }], servers: [{ server: 'c', headers: { Referer: 'https://m/' }, streams: [{ url: 'https://h/3.m3u8' }] }] }] }
   ] };
-  const streams = toStremioStreams(playback, { id: 'abc', episode: 2, durationMinutes: 24, service, proxy });
-  assert.deepStrictEqual(streams.map(s => s.name), ['Miruro\nOriginal', 'Miruro\nOriginal + Subs', 'Miruro\nDub']);
-  const play = proxy.verifyPayload(streams[1].url.split('/play/')[1].split('/')[0]);
-  assert.deepStrictEqual([play.a, play.e, play.t, play.p], ['abc', 2, 'softsub', 'icarus']);
-  assert.match(streams[0].title, /burned in\n⌚ 24 min\nFastest of 2 sources/);
-  const sub = proxy.verify(streams[1].subtitles[0].url.split('/hls/')[1].split('/')[0]);
+  const infoFor = p => (p.t === 'original' ? { tags: { resolution: '1080p', tags: ['1080p', 'HEVC'] }, provider: 'icarus' } : null);
+  const streams = buildStreams(playback, { id: 'abc', episode: 2, durationMinutes: 24, service, proxy, infoFor });
+  assert.deepStrictEqual(streams.map(s => s.name), ['Miruro\nOriginal 1080p', 'Miruro\nDub']);
+  assert.strictEqual(streams[0].title, 'Japanese audio\n1080p HEVC\n⌚ 24 min');
+  const play = proxy.verifyPayload(streams[0].url.split('/play/')[1].split('/')[0]);
+  assert.deepStrictEqual([play.a, play.e, play.t, play.p], ['abc', 2, 'original', 'icarus']);
+  const sub = proxy.verify(streams[0].subtitles[0].url.split('/hls/')[1].split('/')[0]);
   assert.deepStrictEqual([sub.kind, sub.headers.Origin], ['s', 'https://u']);
-  assert.strictEqual(streams[1].subtitles[0].lang, 'eng');
-  assert.deepStrictEqual(toStremioStreams(playback, { id: 'abc', episode: 2, audio: 'dub', service, proxy }).map(s => s.name), ['Miruro\nDub']);
-  assert.ok(!toStremioStreams(playback, { id: 'abc', episode: 2, audio: 'sub', service, proxy }).some(s => /Dub/.test(s.name)));
+  assert.strictEqual(proxy.verify(streams[1].subtitles[0].url.split('/hls/')[1].split('/')[0]).url, 'https://s/dub.vtt');
+  assert.deepStrictEqual(buildStreams(playback, { id: 'abc', episode: 2, audio: 'dub', service, proxy }).map(s => s.name), ['Miruro\nDub']);
+  const custom = buildStreams(playback, { id: 'abc', episode: 2, service, proxy, infoFor, subsMode: 'playlist',
+    nameTemplate: '{addon} {resolution}', descTemplate: '{option} | {provider} | {subtitles}' });
+  assert.strictEqual(custom[0].name, 'Miruro 1080p');
+  assert.strictEqual(custom[0].title, 'Original | icarus | 1 subtitles');
+  assert.strictEqual(custom[0].subtitles, undefined, 'playlist-only subtitles are not sent to Stremio');
+  const burnedOnly = { tracks: [playback.tracks[0]] };
+  assert.match(buildStreams(burnedOnly, { id: 'abc', episode: 2, service, proxy })[0].title, /^Japanese audio, English subtitles burned in/);
 });
 
 test('label helpers', () => {
@@ -79,38 +87,48 @@ test('label helpers', () => {
   assert.strictEqual(langCode(null), 'und');
 });
 
-test('parseUserConfig: defaults, unknown shelves and routes', () => {
+test('parseUserConfig: defaults, unknown values, templates', () => {
   const { parseUserConfig } = require('../lib/constants');
+  const { DEFAULT_NAME, DEFAULT_DESCRIPTION } = require('../lib/transformers/stream_format');
   const d = parseUserConfig({});
-  assert.deepStrictEqual(d.shelves, ['trending', 'popular', 'top', 'newest', 'airing', 'movies']);
-  assert.strictEqual(d.route, null);
-  assert.deepStrictEqual(parseUserConfig({ shelves: 'updated,bogus', route: 'direct', audio: 'dub' }), { audio: 'dub', route: 'direct', shelves: ['updated'] });
-  assert.deepStrictEqual(parseUserConfig({ shelves: 'bogus' }).shelves, d.shelves);
-  assert.strictEqual(parseUserConfig({ route: 'evil' }).route, null);
+  assert.deepStrictEqual(d, { audio: 'all', route: null, shelves: ['trending', 'popular', 'top', 'newest', 'airing', 'movies'], quality: 'auto', subs: 'both', name: DEFAULT_NAME, desc: DEFAULT_DESCRIPTION });
+  const c = parseUserConfig({ shelves: 'updated,bogus', route: 'direct', audio: 'dub', quality: '720', subs: 'stremio', name: '{addon}\\n{resolution}', desc: 'x'.repeat(400) });
+  assert.deepStrictEqual([c.shelves, c.route, c.audio, c.quality, c.subs], [['updated'], 'direct', 'dub', '720', 'stremio']);
+  assert.strictEqual(c.name, '{addon}\n{resolution}');
+  assert.strictEqual(c.desc.length, 300);
+  assert.strictEqual(parseUserConfig({ route: 'evil', quality: '4k', subs: 'x', name: '   ' }).name, DEFAULT_NAME);
 });
 
-test('direct streams: upstream URLs with proxyHeaders, backups, matching subtitles', () => {
+test('template rendering drops empty tags and lines', () => {
+  const { render } = require('../lib/transformers/stream_format');
+  assert.strictEqual(render('{addon}\n{option} {resolution}', { addon: 'Miruro', option: 'Dub', resolution: '' }), 'Miruro\nDub');
+  assert.strictEqual(render('{backup}\n{audio}{burned}\n{tags}\n⌚ {duration}', { audio: 'English dub', burned: '', tags: '', duration: '' }), 'English dub');
+  assert.strictEqual(render('{unknown} {option}', { option: 'Dub' }), '{unknown} Dub');
+});
+
+test('direct streams: one entry per https header group, /play URLs with proxyHeaders', () => {
   const HlsProxy = require('../lib/services/hls_proxy');
-  const { toDirectStreams } = require('../lib/transformers/stream_transformer');
+  const PlaybackService = require('../lib/services/playback_service');
+  const { buildStreams } = require('../lib/transformers/stream_transformer');
   const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://cf', streamBaseUrl: () => 'https://direct', ttlSeconds: 60 });
+  const service = new PlaybackService({ api: {}, proxy, logger: console });
   const playback = { tracks: [
-    { track: 'ssub', providers: [{ provider: 'icarus', subtitles: [{ language: 'en', file: 'https://s/en.vtt' }], servers: [{ server: 'a', headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/1.m3u8' }] }] }] },
-    { track: 'dub', providers: [{ provider: 'anikoto', servers: [{ server: 'b', headers: { Referer: 'https://m/' }, streams: [{ url: 'https://h/2.m3u8' }] }] }] }
+    { track: 'ssub', providers: [{ provider: 'icarus', subtitles: [{ language: 'en', file: 'https://s/en.vtt' }], servers: [
+      { server: 'a', headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/1.m3u8' }] },
+      { server: 'b', headers: { Referer: 'https://u/' }, streams: [{ url: 'https://h/1b.m3u8' }] }] }] },
+    { track: 'dub', providers: [
+      { provider: 'anikoto', servers: [{ server: 'c', headers: { Referer: 'https://m/' }, streams: [{ url: 'https://h/2.m3u8' }] }] },
+      { provider: 'aniwaves', servers: [{ server: 'd', headers: {}, streams: [{ url: 'https://h/3.m3u8' }] }] },
+      { provider: 'plain', servers: [{ server: 'e', headers: { Referer: 'https://p/' }, streams: [{ url: 'http://insecure/4.m3u8' }] }] }] }
   ] };
-  const ranked = {
-    softsub: [{ provider: 'icarus', url: 'https://h/1.m3u8', headers: { Referer: 'https://u/' } }],
-    dub: [
-      { provider: 'anikoto', url: 'https://h/2.m3u8', headers: { Referer: 'https://m/' } },
-      { provider: 'aniwaves', url: 'https://h/3.m3u8', headers: {} }
-    ]
-  };
-  const streams = toDirectStreams(playback, ranked, { proxy, durationMinutes: 24, subtitleBase: proxy.baseForRoute('server') });
-  assert.deepStrictEqual(streams.map(s => s.name), ['Miruro\nOriginal + Subs', 'Miruro\nDub', 'Miruro\nDub 2']);
-  assert.strictEqual(streams[1].url, 'https://h/2.m3u8');
-  assert.deepStrictEqual(streams[1].behaviorHints.proxyHeaders, { request: { Referer: 'https://m/' } });
-  assert.strictEqual(streams[1].behaviorHints.notWebReady, true);
+  const streams = buildStreams(playback, { id: 'z', episode: 1, route: 'direct', durationMinutes: 24, service, proxy, base: proxy.baseForRoute('server') });
+  assert.deepStrictEqual(streams.map(s => s.name), ['Miruro\nOriginal', 'Miruro\nDub', 'Miruro\nDub']);
   assert.match(streams[2].title, /^Backup 1/);
-  assert.match(streams[0].subtitles[0].url, /^https:\/\/direct\/hls\//);
+  assert.match(streams[1].url, /^https:\/\/direct\/play\//);
+  assert.strictEqual(streams[1].behaviorHints.proxyHeaders.request.Referer, 'https://m/');
+  assert.strictEqual(streams[1].behaviorHints.proxyHeaders.request['User-Agent'], undefined, 'player UA must reach /play');
+  assert.strictEqual(streams[1].behaviorHints.notWebReady, true);
+  assert.ok(streams.every(s => s.subtitles?.length), 'every entry carries subtitles');
 });
 
 test('route bases: server uses the DNS-only host, cloudflare the public URL', () => {

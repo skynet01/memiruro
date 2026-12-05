@@ -21,3 +21,30 @@ test('manifest lists only the configured shelves', async () => {
     server.close();
   }
 });
+
+test('/play serves absolute URLs only when Stremio\'s proxy headers are present', async () => {
+  const addon = require('../addon');
+  const svc = addon.playbackService;
+  svc._select = async () => ({ source: { headers: { Referer: 'https://u/' } }, text: '#EXTM3U\n#EXTINF:6,\nseg.ts\n', finalUrl: 'https://cdn.example/v/index.m3u8' });
+  const token = svc.playToken({ id: 'x', episode: 1, option: 'original', group: { Referer: 'https://u/' } });
+  const app = createApp();
+  const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const viaStremio = await (await fetch(`${base}/play/${token}/index.m3u8`, { headers: { Referer: 'https://u/' } })).text();
+    assert.match(viaStremio, /^https:\/\/cdn\.example\/v\/seg\.ts$/m);
+    const noProxy = await (await fetch(`${base}/play/${token}/index.m3u8`)).text();
+    assert.match(noProxy, /\/hls\/[^/]+\/seg\.ts$/m, 'falls back to proxying without the headers');
+  } finally {
+    server.close();
+  }
+});
+
+test('strict FFmpeg detection by libavformat version', () => {
+  const { strictFfmpeg } = require('../server');
+  assert.ok(strictFfmpeg('Lavf/61.7.100'));
+  assert.ok(strictFfmpeg('Lavf/62.3.100'));
+  assert.ok(!strictFfmpeg('Lavf/61.1.100'));
+  assert.ok(!strictFfmpeg('libmpv'));
+  assert.ok(!strictFfmpeg(undefined));
+});

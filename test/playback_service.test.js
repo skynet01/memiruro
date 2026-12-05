@@ -5,6 +5,8 @@ const PlaybackService = require('../lib/services/playback_service');
 const { availableOptions, candidatesFor, flattenSources, softSubSubtitles } = PlaybackService;
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
+// Token of the first variant/segment line (subtitle renditions come first in the playlist).
+const firstToken = text => text.split('\n').find(l => l && !l.startsWith('#')).match(/\/hls\/([^/]+)\//)[1];
 const server = (name, url, headers = { Referer: 'https://r/' }) => ({ server: name, headers, streams: [{ url, format: 'hls' }] });
 const playback = {
   tracks: [
@@ -18,17 +20,18 @@ const playback = {
   ]
 };
 
-test('options: original (hard subs), soft subs and dub', () => {
-  assert.deepStrictEqual(availableOptions(playback, ['kickassanime']).map(o => o.option), ['original', 'softsub', 'dub']);
+test('options: original and dub', () => {
+  assert.deepStrictEqual(availableOptions(playback, ['kickassanime']).map(o => o.option), ['original', 'dub']);
   const softOnly = { tracks: [playback.tracks[1]] };
-  assert.deepStrictEqual(availableOptions(softOnly).map(o => o.option), ['softsub']);
+  assert.deepStrictEqual(availableOptions(softOnly).map(o => o.option), ['original']);
+  assert.strictEqual(availableOptions(softOnly)[0].softSubs, true);
 });
 
-test('original prefers hard subs, then soft subs; preferred provider first', () => {
+test('original prefers soft-sub encodes, then burned-in; preferred provider first', () => {
   const sources = flattenSources(playback, ['kickassanime']);
   assert.deepStrictEqual(candidatesFor(sources, 'original').map(s => s.url),
-    ['https://hard-broken/m.m3u8', 'https://hard-ok/m.m3u8', 'https://ss-icarus/m.m3u8', 'https://ss-anikoto/m.m3u8']);
-  assert.deepStrictEqual(candidatesFor(sources, 'softsub', 'anikoto').map(s => s.provider), ['anikoto', 'icarus']);
+    ['https://ss-icarus/m.m3u8', 'https://ss-anikoto/m.m3u8', 'https://hard-broken/m.m3u8', 'https://hard-ok/m.m3u8']);
+  assert.deepStrictEqual(candidatesFor(sources, 'original', 'anikoto').map(s => s.provider).slice(0, 2), ['anikoto', 'icarus']);
 });
 
 test('soft-sub subtitles come from the best provider with matching headers', () => {
@@ -68,26 +71,26 @@ test('picks the fastest working source and serves its rewritten playlist', async
   const svc = service(fetch);
   const playlist = await svc.resolve({ a: 'x', e: 1, t: 'dub' });
   assert.match(playlist, /^#EXTM3U/);
-  const token = playlist.match(/\/hls\/([^/]+)\//)[1];
+  const token = firstToken(playlist);
   assert.strictEqual(svc.proxy.verify(token).url, 'https://dub-fast/v.m3u8');
 });
 
-test('falls back past broken sources, and remembers the winner', async () => {
-  const { fetch, calls } = cdn({ broken: ['hard-broken'], delays: { 'hard-broken': 1 } });
+test('falls back past broken sources, and a fresh winner is reused without probing', async () => {
+  const { fetch, calls } = cdn({ broken: ['ss-icarus', 'ss-anikoto', 'hard-broken'] });
   const svc = service(fetch);
   const first = await svc.resolve({ a: 'x', e: 1, t: 'original' });
-  const winner = svc.proxy.verify(first.match(/\/hls\/([^/]+)\//)[1]).url;
-  assert.ok(!winner.includes('hard-broken'));
+  const winner = svc.proxy.verify(firstToken(first)).url;
+  assert.match(winner, /hard-ok/);
   const before = calls.length;
   await svc.resolve({ a: 'x', e: 1, t: 'original' });
-  assert.strictEqual(calls.length - before, 3, 'second click re-probes only the remembered source (master, variant, segment)');
+  assert.strictEqual(calls.length - before, 0, 'served from the fresh choice');
 });
 
 test('refetches sources once when every cached source fails', async () => {
   const { fetch } = cdn({ broken: ['dub-slow', 'dub-fast'] });
   const freshPlayback = { tracks: [{ track: 'dub', providers: [{ provider: 'anikoto', servers: [server('new', 'https://dub-new/m.m3u8')] }] }] };
   const seen = [];
-  const svc = service(fetch, async (id, ep, { fresh } = {}) => { seen.push(!!fresh); return fresh ? freshPlayback : playback; });
+  const svc = service(fetch, async (id, ep, { fresh } = {}) => { seen.push(!!fresh); return fresh ? freshPlayback : { ...playback, __fetchedAt: Date.now() - 30000 }; });
   const playlist = await svc.resolve({ a: 'x', e: 1, t: 'dub' });
   assert.deepStrictEqual(seen, [false, true]);
   assert.match(playlist, /#EXTM3U/);
@@ -99,26 +102,26 @@ test('no working source -> 404 ProxyError', async () => {
   await assert.rejects(svc.resolve({ a: 'x', e: 1, t: 'dub' }), e => e.status === 404);
 });
 
-test('a slower working hard-sub source beats a faster soft-sub one for "original"', async () => {
-  const { fetch } = cdn({ delays: { 'hard-broken': 80, 'hard-ok': 80, 'ss-icarus': 1, 'ss-anikoto': 1 } });
+test('a slower working soft-sub source beats a faster burned-in one for "original"', async () => {
+  const { fetch } = cdn({ delays: { 'hard-broken': 1, 'hard-ok': 1, 'ss-icarus': 80, 'ss-anikoto': 80 } });
   const svc = service(fetch);
   const playlist = await svc.resolve({ a: 'x', e: 2, t: 'original' });
-  const url = svc.proxy.verify(playlist.match(/\/hls\/([^/]+)\//)[1]).url;
-  assert.match(url, /^https:\/\/hard-/);
+  const url = svc.proxy.verify(firstToken(playlist)).url;
+  assert.match(url, /^https:\/\/ss-/);
 });
 
 test('soft-sub option stays on the provider whose subtitles were attached', async () => {
   const { fetch } = cdn({ delays: { 'ss-icarus': 1, 'ss-anikoto': 60 } });
   const svc = service(fetch);
   const playlist = await svc.resolve({ a: 'x', e: 3, t: 'softsub', p: 'anikoto' });
-  assert.match(svc.proxy.verify(playlist.match(/\/hls\/([^/]+)\//)[1]).url, /ss-anikoto/);
+  assert.match(svc.proxy.verify(firstToken(playlist)).url, /ss-anikoto/);
 });
 
 test('a source that sends headers but no bytes cannot win', async () => {
   const { fetch } = cdn({ emptyBody: ['dub-fast'], delays: { 'dub-fast': 1, 'dub-slow': 40 } });
   const svc = service(fetch);
   const playlist = await svc.resolve({ a: 'x', e: 4, t: 'dub' });
-  assert.match(svc.proxy.verify(playlist.match(/\/hls\/([^/]+)\//)[1]).url, /dub-slow/);
+  assert.match(svc.proxy.verify(firstToken(playlist)).url, /dub-slow/);
 });
 
 test('semaphore caps concurrent work and rejects excess waiters', async () => {
@@ -170,11 +173,35 @@ test('only Referer and Origin are forwarded from upstream headers', () => {
   assert.deepStrictEqual(pickHeaders({ Referer: 'r', Origin: 'o', Cookie: 'c', 'X-Evil': 'e' }), { Referer: 'r', Origin: 'o' });
 });
 
-test('rankDirect returns working sources fastest first, skipping broken ones', async () => {
-  const { fetch } = cdn({ broken: ['hard-broken'], delays: { 'hard-ok': 5 } });
+test('direct tokens only pick sources with the same headers, and return absolute URLs', async () => {
+  const { fetch } = cdn({ delays: { 'ss-icarus': 1, 'ss-anikoto': 40 } });
   const svc = service(fetch);
-  const ranked = await svc.rankDirect({ id: 'x', episode: 1, option: 'original' });
-  assert.deepStrictEqual(ranked.map(s => s.url), ['https://hard-ok/m.m3u8']);
-  const dub = await svc.rankDirect({ id: 'x', episode: 1, option: 'dub' });
-  assert.deepStrictEqual(dub.map(s => s.url).sort(), ['https://dub-fast/m.m3u8', 'https://dub-slow/m.m3u8']);
+  const payload = svc.proxy.verifyPayload(svc.playToken({ id: 'x', episode: 5, option: 'original', group: { Referer: 'https://megaplay.buzz/' } }));
+  const absolute = await svc.resolve(payload, { absolute: true });
+  assert.match(absolute, /^#EXTM3U/);
+  assert.match(absolute, /^https:\/\/ss-anikoto\/v\.m3u8$/m, 'only the megaplay-header source is eligible; URLs absolute');
+  assert.ok(absolute.split('\n').filter(l => l && !l.startsWith('#')).every(l => !l.includes('/hls/')), 'video lines are absolute source URLs');
+  const proxied = await svc.resolve(payload, { base: 'https://srv' });
+  assert.match(proxied, /^https:\/\/srv\/hls\//m, 'same selection can be served proxied as a fallback');
+});
+
+test('headerGroups splits an option by required headers, best first', () => {
+  const { headerGroups } = PlaybackService;
+  const groups = headerGroups(playback, 'original', undefined, ['kickassanime']);
+  assert.deepStrictEqual(groups.map(g => [g.headers.Referer, g.providers.join(), g.sources]), [
+    ['https://u/', 'icarus', 1],
+    ['https://megaplay.buzz/', 'anikoto', 1],
+    ['https://r/', 'icarus', 2]
+  ]);
+});
+
+test('subtitles: original uses the soft-sub set, dub its own provider or borrows', () => {
+  const { subtitlesForOption } = PlaybackService;
+  const orig = subtitlesForOption(playback, 'original', ['kickassanime']);
+  assert.deepStrictEqual([orig.provider, orig.prefer], ['icarus', 'icarus']);
+  const borrowed = subtitlesForOption(playback, 'dub', ['kickassanime']);
+  assert.deepStrictEqual([borrowed.provider, borrowed.prefer], ['icarus', null]);
+  const withDubSubs = { tracks: [...playback.tracks, { track: 'dub', providers: [{ provider: 'aniwaves', subtitles: [{ language: 'en', file: 'https://s/d.vtt' }], servers: [server('x', 'https://dub-aw/m.m3u8')] }] }] };
+  const own = subtitlesForOption(withDubSubs, 'dub', ['kickassanime']);
+  assert.deepStrictEqual([own.provider, own.prefer], ['aniwaves', 'aniwaves']);
 });
