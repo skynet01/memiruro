@@ -28,6 +28,7 @@ Configure page options:
 
 - **Quality**: Auto (every variant, the player adapts), Best only, or up to 1080p / 720p / 480p. Entries show tags read from the actual stream: 4K, 1440p, 1080p, 720p, 480p, HDR, DV, HEVC, AV1.
 - **Subtitles** go inside the stream by default. Choose Stremio's subtitle menu or both delivery paths in Configure. The addon keeps one track per language and prefers full dialogue over signs-only tracks. In-stream WebVTT uses 60-second segments with timestamps tied to the video.
+- **Subtitle languages** default to English and Spanish. Set `sublangs` to an ordered list of up to 10 ISO 639-1 codes, or `all`. If none match, the addon keeps English when available, otherwise every track.
 - **Auto-skip** is off by default. Choose Intro or Intro and outro to cut whole HLS segments within the source's skip times. A few seconds can remain at the edges of a cut. The source plays in full when its audio and video cuts cannot be aligned. Auto-skip uses subtitles inside the stream to keep them in sync.
 - **Name and description templates** accept `{addon}`, `{option}`, `{flag}`, `{audio}`, `{burned}`, `{resolution}`, `{tags}`, `{audiotags}`, `{quality}`, `{duration}`, `{provider}`, `{backup}`, `{route}`, `{subtitles}` and `{skip}`. The `{skip}` tag shows the source's intro and outro times when known. Lines whose tags are empty are dropped. Defaults are name `{addon}` / `{option} {resolution}` and description `{backup}` / `{flag} {audio}{burned}` / `{tags} {audiotags}` / `⌚ {duration}`.
 

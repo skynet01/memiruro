@@ -11,6 +11,7 @@
 - Empty episode and cast lists are cached briefly. Title details stay cached until the next episode airs, with a 12-hour cap. When every mirror is cooling down, a burst of requests waits for one recovery check instead of failing. Playback lookups have a reserved upstream slot.
 - IMDb season mapping no longer reads a later season as absolute numbering. Upcoming episodes use their real air time. A `/` in a name template no longer breaks install links. Nuvio gets IMDb episode coordinates for season 1 only, because later seasons were labelled wrong.
 - Logos use TMDB's w500 size, and titles without a poster fall back to other artwork.
+- Subtitle languages default to English and Spanish. Configure accepts language codes in order or all languages. If none match, playback keeps English when available, otherwise every track. Existing play links keep all languages.
 
 ## 1.4.1 (2026-12-05)
 

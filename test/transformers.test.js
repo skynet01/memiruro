@@ -104,7 +104,7 @@ test('parseUserConfig: defaults, unknown values, templates', () => {
   const { parseUserConfig } = require('../lib/constants');
   const { DEFAULT_NAME, DEFAULT_DESCRIPTION } = require('../lib/transformers/stream_format');
   const d = parseUserConfig({});
-  assert.deepStrictEqual(d, { audio: 'all', route: null, shelves: ['trending', 'popular', 'top', 'newest', 'airing', 'movies'], quality: 'auto', order: ['original', 'dub'], subs: 'playlist', skip: 'off', name: DEFAULT_NAME, desc: DEFAULT_DESCRIPTION });
+  assert.deepStrictEqual(d, { audio: 'all', route: null, shelves: ['trending', 'popular', 'top', 'newest', 'airing', 'movies'], quality: 'auto', order: ['original', 'dub'], subs: 'playlist', sublangs: ['en', 'es'], skip: 'off', name: DEFAULT_NAME, desc: DEFAULT_DESCRIPTION });
   assert.deepStrictEqual(parseUserConfig({ order: 'multi,dub,bogus,dub' }).order, ['multi', 'dub']);
   const c = parseUserConfig({ shelves: 'updated,bogus', route: 'direct', audio: 'dub', quality: '720', subs: 'stremio', name: '{addon}\\n{resolution}', desc: 'x'.repeat(400) });
   assert.deepStrictEqual([c.shelves, c.route, c.audio, c.quality, c.subs], [['updated'], 'direct', 'dub', '720', 'stremio']);

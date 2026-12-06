@@ -5,6 +5,7 @@ Miruro 1.4.1 went live on December 5, 2026, at `895172b`. The release isolates H
 ## Playback and configuration
 
 - HLS is the default subtitle mode. It keeps one track per language and prefers dialogue over signs-only tracks. Configure also offers Stremio subtitles and both paths.
+- The 1.5.0 branch adds `sublangs`: English and Spanish by default, an ordered list of up to 10 ISO 639-1 codes, or `all`. New stream lists and the subtitle resource filter tracks; existing play tokens keep all languages. A title with no match keeps English when available, otherwise every track.
 - Auto-skip is opt-in. It trims whole HLS segments using the selected source's timings. Playback uses the full source when the audio and video cuts cannot align.
 - The hosted Configure page requires a password. The addon manifest stays public and the configured manifest resolves from Trellis inside Docker.
 
