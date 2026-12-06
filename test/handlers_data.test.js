@@ -79,6 +79,14 @@ test('airing meta max-age is capped by the record\'s remaining lifetime', async 
   assert.strictEqual(res.cacheMaxAge, 600);
 });
 
+test('genre links escape "/" inside the config segment', () => {
+  const link = new MetaHandler({}, logger, config)._genreLinker({ name: 'a / b' })('Action');
+  const manifestUrl = decodeURIComponent(link.split('/discover/')[1].split('/anime/')[0]);
+  const segment = manifestUrl.split('/').slice(-2)[0];
+  assert.ok(!/%2F/i.test(segment), segment);
+  assert.deepStrictEqual(JSON.parse(decodeURIComponent(segment)), { name: 'a / b' });
+});
+
 test('a library title removed upstream does not keep the calendar incomplete', async () => {
   const api = {
     async getAnime(id) {

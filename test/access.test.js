@@ -50,6 +50,15 @@ test('password: Stremio routes need the key, other routes do not', async () => {
   });
 });
 
+test('password guard matches Stremio routes in any case', async () => {
+  const access = createAccess({ password: 'hunter2', secret: 's' });
+  await serve(app(access), async (base) => {
+    for (const p of ['/MANIFEST.JSON', '/x/Manifest.json', '/Catalog/anime/a.json']) {
+      assert.strictEqual((await fetch(`${base}${p}`)).status, 401, p);
+    }
+  });
+});
+
 test('changing the password changes the key', () => {
   assert.notStrictEqual(createAccess({ password: 'a', secret: 's' }).accessKey, createAccess({ password: 'b', secret: 's' }).accessKey);
 });
