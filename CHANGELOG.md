@@ -1,8 +1,11 @@
 # Changelog
 
-## 1.5.7 (unreleased)
+## 1.5.7 (2026-12-06)
 
-- Stream descriptions use `{video}` and `{audioformat}` for a format line such as `🎞️ 1080p 🔊 AAC 2.0`. Missing audio codecs and AAC channels come from the existing 4 KB MPEG-TS probe when available. Empty parts disappear, custom `{tags}` and `{audiotags}` keep their previous output, and backup entries still use only the master playlist.
+- Configure shows server status as a small pill in the top-right corner, next to Log out. It reads "All good" or names the problem. Click it for a short list: each provider with a colored dot and a bar for start speed, plays this hour, Miruro API health, video hosts, fallback traffic and the last daily check. Hover a provider for details. Switched-off providers show as off, not down.
+- The preview follows the settings. Editing label templates, entries, route or subtitle options re-renders the shown title within half a second.
+- Stream descriptions show a format line such as `🎞️ 1080p 🔊 AAC 2.0` (`{video}` and `{audioformat}`). When the playlist doesn't name the audio codec or channels, the probe reads them from the start of the audio segment, and a short background read finds the channel count for muxed sources. Backup entries show what their playlist states. Empty parts disappear, and custom `{tags}` and `{audiotags}` keep their previous output.
+- Backup format checks stop as soon as the stream list stops waiting, so a late answer can't fill the playlist cache.
 
 ## 1.5.6 (2026-12-06)
 
