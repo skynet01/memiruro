@@ -13,7 +13,7 @@ All shelves use the `anime` type and appear under Discover. On by default: Trend
 Opening an episode shows:
 
 - **Original**: original-language audio. Soft-subbed encodes come first, so subtitles are a player toggle (often 20+ languages); burned-in and raw encodes are fallbacks.
-- **Dub**: English dub, with the dub provider's own subtitles when it has any, otherwise the soft-sub set.
+- **Dub**: English dub, with subtitle files unique to the Dub track. Files also attached to the episode's soft-sub or sub tracks are dropped because they follow the original audio. Unique Dub captions and signs stay available.
 - **Multi-audio** (optional): one stream with both original and English audio, switched in the player. Only shown when a source really carries both.
 
 Which entries appear, and in what order, is set on the configure page. A preview there searches a title and shows its first episode's entries with the current settings.
@@ -30,7 +30,7 @@ Configure page options:
 - **Subtitles** go inside the stream by default. Choose Stremio's subtitle menu or both delivery paths in Configure. The addon keeps one track per language and prefers full dialogue over signs-only tracks. In-stream WebVTT uses 60-second segments with timestamps tied to the video.
 - **Subtitle languages** default to English and Spanish. Set `sublangs` to an ordered list of up to 10 ISO 639-1 codes, or `all`. If none match, the addon keeps English when available, otherwise every track.
 - **Auto-skip** is off by default. Choose Intro or Intro and outro to cut whole HLS segments within the source's skip times. A few seconds can remain at the edges of a cut. The source plays in full when its audio and video cuts cannot be aligned. Auto-skip uses subtitles inside the stream to keep them in sync.
-- **Name and description templates** accept `{addon}`, `{option}`, `{flag}`, `{audio}`, `{burned}`, `{resolution}`, `{tags}`, `{audiotags}`, `{quality}`, `{duration}`, `{provider}`, `{backup}`, `{route}`, `{subtitles}` and `{skip}`. The `{skip}` tag shows the source's intro and outro times when known. Lines whose tags are empty are dropped. Defaults are name `{addon}` / `{option} {resolution}` and description `{backup}` / `{flag} {audio}{burned}` / `{tags} {audiotags}` / `⌚ {duration}`.
+- **Name and description templates** accept `{addon}`, `{option}`, `{flag}`, `{audio}`, `{burned}`, `{resolution}`, `{tags}`, `{audiotags}`, `{quality}`, `{duration}`, `{provider}`, `{backup}`, `{route}`, `{subtitles}`, `{sublanguages}` and `{skip}`. The `{skip}` tag shows the source's intro and outro times when known. `{subtitles}` shows the track count. `{sublanguages}` lists the included languages after Dub and language filtering, for example `💬 English, Spanish`. It shows up to three names, then `+N`, and disappears when there are no tracks. Lines whose tags are empty are dropped. Defaults are name `{addon}` / `{option} {resolution}` and description `{backup}` / `{flag} {audio}{burned}` / `{tags} {audiotags}` / `{sublanguages}` / `⌚ {duration}`. Direct backups get format tags from their first candidate's master playlist when it loads within the optional label budget.
 
 ### Playback routes
 

@@ -66,7 +66,7 @@ test('stream list: Original and Dub with subtitles; default templates; tags when
   const infoFor = p => (p.t === 'original' ? { tags: { resolution: '1080p', tags: ['1080p', 'HEVC'] }, provider: 'icarus' } : null);
   const streams = buildStreams(playback, { id: 'abc', episode: 2, durationMinutes: 24, service, proxy, infoFor, subsMode: 'stremio' });
   assert.deepStrictEqual(streams.map(s => s.name), ['Miruro\nOriginal 1080p', 'Miruro\nDub']);
-  assert.strictEqual(streams[0].title, '🇯🇵 Japanese audio\n1080p HEVC\n⌚ 24 min');
+  assert.strictEqual(streams[0].title, '🇯🇵 Japanese audio\n1080p HEVC\n💬 English\n⌚ 24 min');
   const play = proxy.verifyPayload(streams[0].url.split('/play/')[1].split('/')[0]);
   assert.deepStrictEqual([play.a, play.e, play.t, play.p], ['abc', 2, 'original', 'icarus']);
   const sub = proxy.verify(streams[0].subtitles[0].url.split('/hls/')[1].split('/')[0]);

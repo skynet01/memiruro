@@ -4,11 +4,6 @@ Miruro 1.5.5 went live on December 6, 2026. 1.5.4 replaced the browser password 
 
 ## Playback and configuration
 
-- Local work on `codex/configure-status` for unreleased 1.5.6 adds a closed Server status panel and moves Log out into the header. Opening the panel or pressing Refresh fetches `/configure/api/status`, protected by the Configure session. It shares the `/health/sources` snapshot response. Hosts show the 10 most recently active entries from that snapshot and the remaining count. Times are relative with absolute tooltips. No push or deployment was made.
-- Status verification on December 6: 355 tests, 354 passed and one Docker Compose check skipped. Authenticated HTML and headless Chrome captures are in ignored `.scratch/`. Chrome made no status request until the panel opened, then one request, with no page errors. Desktop and 500 px renders were checked; the 320 px CSS layout also kept Log out clear of the title with no horizontal overflow.
-
-- The local `codex/configure-login` branch adds the pending 1.5.4 Configure login. `CONFIGURE_PASSWORD` enables it; `CONFIGURE_USERNAME` defaults to `miruro`. It uses 30-day signed cookies and protects the landing page, Configure, `/unlock` and `/configure/api` previews. Stremio routes, `/play`, `/hls` and health remain public with `ADDON_PASSWORD` unset. No deployment or nginx change was made. At deployment, pass these env vars into Oracle's Compose service and remove the configure-only Basic Auth rule. `HLS_PROXY_SECRET` must stay stable for sessions to survive restarts.
-- Local verification on December 6: `npm test` passed 348 tests, with one Compose test skipped without Docker. The login and preview tests cover both stripped and mounted prefixes. Browser rendering was unavailable, so mobile layout was checked in the template only.
 
 - Source health is kept per provider and per host in Redis. A 401, 403 or 429 benches the host at once and the provider after three strikes. The bench doubles with each strike, follows `Retry-After`, and clears on the first success. `/health/sources` shows scores and benches.
 - The daily discovery run samples four titles on the low-priority lane. Providers excluded by `EXCLUDED_PROVIDERS` return for proxied playback after six healthy checks in a row. Direct entries keep the exclusion. `SOURCE_DISCOVERY_INTERVAL_MS=0` turns it off.
@@ -29,7 +24,7 @@ Miruro 1.5.5 went live on December 6, 2026. 1.5.4 replaced the browser password 
 
 ## Open checks
 
-- Texhnolyze: subtitle files match the audio within 0.2 seconds on episode 2, and the timestamp map is correct. The Dub entry reuses the Japanese-script English file, so it won't match English dub speech.
+- Texhnolyze on live 1.5.5 still attaches Japanese-script English subtitles to Dub. The local 1.5.6 filter covers both icarus `.jpeg` and anikoto `subtitles/eng-2.vtt` fixtures. Real-player verification of the change is pending.
 - Docker logs reset on every deploy because the container is recreated. Past sessions can't be inspected after a release.
 - FFmpeg-based players ignore `X-TIMESTAMP-MAP`, so in-stream subtitles probably show about 1.4 seconds early in mpv. This is unverified in a real mpv player.
 - Stremio client presentation for the calendar and new-episode notifications is still unverified.
