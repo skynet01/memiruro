@@ -36,4 +36,4 @@ Branch `codex/alerts` adds unreleased monitoring and a Direct fallback cap. Prod
 
 ## Rollback
 
-Every release is tagged. On Oracle: `cd /opt/miruro-stremio && git checkout v1.5.2`, then `cd /opt/usenet-stack && docker compose build miruro-addon && docker compose up -d miruro-addon`. Return to `main` with `git checkout main && git pull`. Health records in Redis stay compatible across 1.5.x.
+Every release is tagged. On Oracle: `cd /opt/miruro-stremio && git checkout v1.5.2`, then `cd /opt/usenet-stack && docker compose build miruro-addon && docker compose up -d miruro-addon`. Return to `main` with `git checkout main && git pull`.
