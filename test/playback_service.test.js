@@ -266,12 +266,11 @@ test('headerGroups splits an option by required headers, best first', () => {
   ]);
 });
 
-test('subtitles: original uses the soft-sub set, dub its own provider or borrows', () => {
+test('subtitles: original uses the soft-sub set, dub only its own files', () => {
   const { subtitlesForOption } = PlaybackService;
   const orig = subtitlesForOption(playback, 'original', ['kickassanime']);
   assert.deepStrictEqual([orig.provider, orig.prefer], ['icarus', 'icarus']);
-  const borrowed = subtitlesForOption(playback, 'dub', ['kickassanime']);
-  assert.deepStrictEqual([borrowed.provider, borrowed.prefer], ['icarus', null]);
+  assert.strictEqual(subtitlesForOption(playback, 'dub', ['kickassanime']), null);
   const withDubSubs = { tracks: [...playback.tracks, { track: 'dub', providers: [{ provider: 'aniwaves', subtitles: [{ language: 'en', file: 'https://s/d.vtt' }], servers: [server('x', 'https://dub-aw/m.m3u8')] }] }] };
   const own = subtitlesForOption(withDubSubs, 'dub', ['kickassanime']);
   assert.deepStrictEqual([own.provider, own.prefer], ['aniwaves', 'aniwaves']);

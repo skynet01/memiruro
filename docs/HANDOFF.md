@@ -4,6 +4,8 @@ Miruro 1.5.5 went live on December 6, 2026. 1.5.4 replaced the browser password 
 
 ## Playback and configuration
 
+- Local work on `codex/stream-labels-dub-subs` prepares three 1.5.6 changes: Dub drops files also attached to sub or soft-sub tracks (ignoring query strings), backup format labels use master playlists within the existing optional budget, and `{sublanguages}` lists up to three included languages plus `+N`. Unique Dub captions and signs remain; Multi-audio keeps original-audio subtitles. The shared template defaults and tag list now live in `lib/constants.js`, re-exported by `stream_format.js` for Configure. No push or deployment.
+- Local verification on December 6 for these changes: `npm test` passed 366 tests, with one Compose test skipped without Docker (367 total). Configure HTML includes the shared `{sublanguages}` tag. Real-player verification is pending.
 - The local `codex/configure-login` branch adds the pending 1.5.4 Configure login. `CONFIGURE_PASSWORD` enables it; `CONFIGURE_USERNAME` defaults to `miruro`. It uses 30-day signed cookies and protects the landing page, Configure, `/unlock` and `/configure/api` previews. Stremio routes, `/play`, `/hls` and health remain public with `ADDON_PASSWORD` unset. No deployment or nginx change was made. At deployment, pass these env vars into Oracle's Compose service and remove the configure-only Basic Auth rule. `HLS_PROXY_SECRET` must stay stable for sessions to survive restarts.
 - Local verification on December 6: `npm test` passed 348 tests, with one Compose test skipped without Docker. The login and preview tests cover both stripped and mounted prefixes. Browser rendering was unavailable, so mobile layout was checked in the template only.
 
@@ -26,7 +28,7 @@ Miruro 1.5.5 went live on December 6, 2026. 1.5.4 replaced the browser password 
 
 ## Open checks
 
-- Texhnolyze: subtitle files match the audio within 0.2 seconds on episode 2, and the timestamp map is correct. The Dub entry reuses the Japanese-script English file, so it won't match English dub speech.
+- Texhnolyze on live 1.5.5 still attaches Japanese-script English subtitles to Dub. The local 1.5.6 filter covers both icarus `.jpeg` and anikoto `subtitles/eng-2.vtt` fixtures. Real-player verification of the change is pending.
 - Docker logs reset on every deploy because the container is recreated. Past sessions can't be inspected after a release.
 - FFmpeg-based players ignore `X-TIMESTAMP-MAP`, so in-stream subtitles probably show about 1.4 seconds early in mpv. This is unverified in a real mpv player.
 - Stremio client presentation for the calendar and new-episode notifications is still unverified.

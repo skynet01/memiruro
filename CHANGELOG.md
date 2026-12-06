@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.6 (unreleased)
+
+- Dub drops subtitle files also attached to the episode's soft-sub or sub tracks, even when their query strings differ. Unique Dub captions and signs stay available. Dub no longer borrows soft-sub subtitles. Multi-audio keeps the original-audio subtitles.
+- Direct backup entries show resolution and audio format when their first source's master playlist loads within the existing label budget. These checks fetch no media segments and reuse cached playlists.
+- Stream descriptions list the included subtitle languages after the format line. The new `{sublanguages}` tag shows up to three language names, then `+N`, after subtitle filtering. Custom templates can still use `{subtitles}` for the track count.
+
 ## 1.5.5 (2026-12-06)
 
 - After logging in or out behind a proxy that strips the install prefix, Configure now redirects to the right address. Before, the prefix appeared twice and the page didn't load.
