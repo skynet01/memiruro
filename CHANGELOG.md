@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0 (2026-12-05)
+
+- Source selection keeps health records per provider and host in Redis, so they survive restarts. A 401, 403 or 429 benches the host at once and the provider after three strikes. The bench doubles with each strike, follows `Retry-After`, and clears on the first success. Live success rate and start time order sources within each tier.
+- Segment and playlist errors during playback count against that host. A remembered source whose host failed is checked again before reuse.
+- When no Direct source works, playback falls back to a proxied playlist from any provider instead of failing. A failed Miruro lookup at click time no longer discards a working source.
+- A daily check samples four titles and probes every provider, including excluded ones. An excluded provider returns for proxied playback after six healthy checks in a row. `/health/sources` shows scores and benches.
+- Every six hours, maintenance caps Miruro's Redis keys at seven days and clears expired in-memory entries.
+- In-stream subtitles run to the real end of the episode instead of the listed length. Extra subtitle downloads wait up to three seconds instead of failing, and tracks stay cached while they play. Polish uses `pl`, English and the entry's language come first, and fixes to the ASS and SRT conversion keep cues that were dropped before.
+- Empty episode and cast lists are cached briefly. Title details stay cached until the next episode airs, with a 12-hour cap. When every mirror is cooling down, a burst of requests waits for one recovery check instead of failing. Playback lookups have a reserved upstream slot.
+- IMDb season mapping no longer reads a later season as absolute numbering. Upcoming episodes use their real air time. A `/` in a name template no longer breaks install links. Nuvio gets IMDb episode coordinates for season 1 only, because later seasons were labelled wrong.
+- Logos use TMDB's w500 size, and titles without a poster fall back to other artwork.
+
 ## 1.4.1 (2026-12-05)
 
 - A timed-out HTTP/2 request leaves other requests on the connection running. Stream lists and title details return ready data when optional metadata is slow.
