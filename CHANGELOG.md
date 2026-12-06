@@ -1,8 +1,9 @@
 # Changelog
 
-## 1.5.3 (unreleased)
+## 1.5.3 (2026-12-06)
 
 - Alert and recovery lines report API contract changes, blocked mirrors, playback failures, fallback traffic, the daily fallback cap and repeated host benches. Daily provider promotions and demotions produce notices. Per-title warnings stay local to the logs.
+- On Oracle, `ops/miruro_watch.py` runs every 5 minutes. It sends these alerts and notices to Telegram, plus a daily end-to-end smoke test that alerts after two failures 15 minutes apart.
 - Hourly playback stats and `/health/sources` count Miruro API outcomes and show endpoint templates with the most errors. Alert summaries contain no source URLs or tokens.
 - Direct fallbacks have a daily UTC traffic cap of 200 GiB, set with `FALLBACK_DAILY_CAP_BYTES` (`0` disables). When the cap is reached, a Direct entry whose own group failed returns its selection error. Working Direct groups, proxied-route plays and Direct plays opened without Stremio's proxy still work.
 

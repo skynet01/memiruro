@@ -1,6 +1,6 @@
 # Miruro handoff
 
-Miruro 1.5.2 went live on December 6, 2026, at `6c837de`. It adds playback monitoring to 1.5.1, which fixed the Astra 6.2 audit of 1.5.0. Since 1.5.0, source selection learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [1.5.2 release](https://github.com/skynet01/memiruro/releases/tag/v1.5.2) and [changelog](../CHANGELOG.md).
+Miruro 1.5.3 went live on December 6, 2026. It adds Telegram alerts and a daily fallback traffic cap to the 1.5.2 playback monitoring. 1.5.1 fixed the Astra 6.2 audit of 1.5.0. Since 1.5.0, source selection learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [1.5.3 release](https://github.com/skynet01/memiruro/releases/tag/v1.5.3) and [changelog](../CHANGELOG.md).
 
 ## Local 1.5.3 alert work
 
@@ -19,6 +19,8 @@ Branch `codex/alerts` adds unreleased monitoring and a Direct fallback cap. Prod
 - Maintenance runs every six hours. It caps Miruro's Redis keys at seven days and drops expired in-memory entries. `CACHE_MAINTENANCE_MS=0` turns it off.
 - Subtitle languages default to English and Spanish. Configure accepts other codes in order, or all languages.
 - Every hour the addon logs a `Playback stats` line. The README Monitoring section defines alert thresholds, recovery rules and the status fields. A single title warning has no `ALERT` prefix.
+- `ops/miruro_watch.py` runs on Oracle from `miruro-watch.timer` every 5 minutes. It forwards the addon's `ALERT`, `RECOVERED` and `NOTICE` lines to Telegram, using the bot in `/etc/bandwidth-watch.env`. It also runs `scripts/smoke.js` daily after 14:00 UTC and alerts after two failures 15 minutes apart. State is in `/var/lib/miruro-watch/state.json`. Reinstall after edits with `sudo install -m 0755 ops/miruro_watch.py /usr/local/libexec/`.
+- Direct fallbacks stop at 200 GiB per UTC day (`FALLBACK_DAILY_CAP_BYTES`).
 - HLS subtitles, opt-in auto-skip and the password-protected Configure page work as in 1.4.
 
 ## Verified on December 6, 2026
@@ -31,3 +33,7 @@ Branch `codex/alerts` adds unreleased monitoring and a Direct fallback cap. Prod
 
 - FFmpeg-based players ignore `X-TIMESTAMP-MAP`, so in-stream subtitles probably show about 1.4 seconds early in mpv. This is unverified in a real mpv player.
 - Stremio client presentation for the calendar and new-episode notifications is still unverified.
+
+## Rollback
+
+Every release is tagged. On Oracle: `cd /opt/miruro-stremio && git checkout v1.5.2`, then `cd /opt/usenet-stack && docker compose build miruro-addon && docker compose up -d miruro-addon`. Return to `main` with `git checkout main && git pull`. Health records in Redis stay compatible across 1.5.x.
