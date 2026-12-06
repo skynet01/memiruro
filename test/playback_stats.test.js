@@ -27,7 +27,7 @@ test('stats count outcomes, options, paths, bytes, stale reuse and approximate p
   assert.equal(w.selections.failed, 3);
   assert.deepEqual(w.selections.byStatus, { 200: 102, 404: 1, 503: 1, 504: 1 });
   assert.deepEqual(w.selections.byOption.dub, { ok: 1, failed: 1 });
-  assert.deepEqual(w.paths, { direct: 100, fallback: 1, proxied: 1 });
+  assert.deepEqual(w.paths, { direct: 100, fallback: 1, directNoProxy: 0, proxied: 1 });
   assert.equal(w.fallbackBytes, 123);
   assert.equal(w.proxiedMediaBytes, 579);
   assert.deepEqual(w.stale, { playCopies: 1, streamLists: 1 });

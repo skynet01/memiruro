@@ -377,10 +377,22 @@ test('telemetry counts served plays once, with Direct and fallback paths, exclud
   await svc.resolve(payload);
   const direct = { ...payload, d: 1, r: 'https://r/' };
   await svc.resolve(direct, { absolute: true });
-  const fallback = await svc.resolve(direct);
-  assert.equal(svc.proxy.verify(firstToken(fallback)).fallback, true);
-  assert.deepEqual(svc.stats.snapshot().window.paths, { direct: 1, fallback: 1, proxied: 1 });
+  // No Stremio proxy headers: proxied by design, not a fallback.
+  const noProxy = await svc.resolve(direct);
+  assert.equal(svc.proxy.verify(firstToken(noProxy)).fallback, false);
+  assert.deepEqual(svc.stats.snapshot().window.paths, { direct: 1, fallback: 0, directNoProxy: 1, proxied: 1 });
   assert.equal(svc.stats.snapshot().window.selections.ok, 3);
+});
+
+test('telemetry counts a Direct play whose own group fails as a fallback', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const svc = service(cdn().fetch);
+  svc.stats = new Stats();
+  // No source needs these headers, so the Direct group has nothing that works.
+  const direct = { a: 'x', e: 1, t: 'dub', d: 1, r: 'https://no-such-group.example/' };
+  const text = await svc.resolve(direct, { absolute: true });
+  assert.equal(svc.proxy.verify(firstToken(text)).fallback, true);
+  assert.deepEqual(svc.stats.snapshot().window.paths, { direct: 0, fallback: 1, directNoProxy: 0, proxied: 0 });
 });
 
 test('telemetry counts final selection errors and stale playback copies', async () => {

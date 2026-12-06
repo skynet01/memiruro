@@ -128,7 +128,7 @@ Read `docker compose logs miruro-addon` for the hourly `Playback stats` JSON lin
 
 Summaries use WARN above 10% selection failures, above `PLAYBACK_STATS_FALLBACK_WARN_BYTES` (default 5 GiB, `5368709120`), or after more than three new benches for one host. Three failed selections for one title and episode in ten minutes also warn, at most once per ten minutes.
 
-`/health/sources` adds `playback.window` and `playback.lifetime`: selections, Direct/fallback/proxied paths, relayed bytes, HLS failures, benches, stale reuse and approximate p50/p95 selection times. Prewarms do not count as plays. `persistence` shows Redis attempt outcomes and last successful load/save times. `discovery.lastRun` has the time, title IDs and state changes. No stream URLs, tokens or install keys appear. Pass the two environment variables to the addon container when using shared Compose.
+`/health/sources` adds `playback.window` and `playback.lifetime`: selections, paths (`direct`; `fallback` when a Direct entry's own sources failed; `directNoProxy` when a Direct entry was opened without Stremio's proxy, such as in a browser; `proxied`), relayed bytes, HLS failures, benches, stale reuse and approximate p50/p95 selection times. Prewarms do not count as plays. `persistence` shows Redis attempt outcomes and last successful load/save times. `discovery.lastRun` has the time, title IDs and state changes. No stream URLs, tokens or install keys appear. Pass the two environment variables to the addon container when using shared Compose.
 
 ## Tests
 

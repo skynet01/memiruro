@@ -4,10 +4,10 @@ function isProxiedMediaUrl(url) {
     const media = new URL(url);
     const parts = media.pathname.split('/');
     const [route, token, name] = parts.slice(-3);
-    if (route !== 'hls' || !name || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(token)) return false;
+    if (route !== 'hls' || !name || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{16,}$/.test(token)) return false;
     // This is classification, not verification. The addon verifies the HMAC.
     const payload = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString());
-    return payload.k === 'm' && typeof payload.u === 'string' && Number.isFinite(payload.x);
+    return payload.k === 'm' && typeof payload.u === 'string';
   } catch (_) { return false; }
 }
 

@@ -22,3 +22,10 @@ test('smoke counts working Direct, working proxied fallback and failures separat
   assert.equal(classify({ variantOk: false }), 'failed');
   assert.equal(classify({ mediaUrl: 'not a url' }), 'failed');
 });
+
+test('a segment URL minted by the proxy, without an expiry, is recognized as proxied', () => {
+  const HlsProxy = require('../lib/services/hls_proxy');
+  const proxy = new HlsProxy({ secret: 'fixture', baseUrl: () => 'https://addon.example/miruro/tok', ttlSeconds: 60 });
+  const url = proxy.proxyUrl('https://cdn.example/a/seg-1.jpg', { Referer: 'https://r.example/' }, undefined, 'media');
+  assert.equal(isProxiedMediaUrl(url), true);
+});
