@@ -1,0 +1,12 @@
+[Unit]
+Description=Telegram alerts for the Miruro addon (alert lines and daily smoke test)
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/bandwidth-watch.env
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/miruro_watch.py
+StateDirectory=miruro-watch
+StateDirectoryMode=0700
+TimeoutStartSec=15min
