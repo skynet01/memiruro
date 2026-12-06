@@ -47,6 +47,45 @@ test('/play serves absolute URLs only when Stremio\'s proxy headers are present'
   }
 });
 
+test('/health/sources reports provider health as JSON', async () => {
+  const addon = require('../addon');
+  addon.sourceHealth.recordFailure({ provider: 'icarus', url: 'https://blocked.cdn/x', error: 'denied' });
+  const app = createApp();
+  const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/health/sources`);
+    assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+    const body = await res.json();
+    assert.ok(body.providers.some(p => p.name === 'anikoto' && p.prior), 'providers without history show their prior');
+    assert.ok(body.hosts.some(h => h.name === 'blocked.cdn' && h.benchedForSeconds > 0));
+    assert.ok(Array.isArray(body.discovery.promoted));
+  } finally {
+    server.close();
+  }
+});
+
+test('/play falls back to a proxied playlist when the Direct group has no working source', async () => {
+  const addon = require('../addon');
+  const svc = addon.playbackService;
+  const original = svc._select;
+  const winner = { source: { headers: { Referer: 'https://other/' } }, text: '#EXTM3U\n#EXTINF:6,\nseg.ts\n', finalUrl: 'https://cdn.example/v/index.m3u8' };
+  svc._select = async (payload) => {
+    if (payload.d) throw Object.assign(new Error('No working source for this episode right now'), { status: 404 });
+    return winner;
+  };
+  const token = svc.playToken({ id: 'x', episode: 2, option: 'original', group: { Referer: 'https://u/' } });
+  const app = createApp();
+  const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/play/${token}/index.m3u8`, { headers: { Referer: 'https://u/' } });
+    assert.strictEqual(res.status, 200);
+    assert.match(await res.text(), /\/hls\/[^/]+\/seg\.ts$/m);
+  } finally {
+    svc._select = original;
+    server.close();
+  }
+});
+
 test('strict FFmpeg detection by libavformat version', () => {
   const { strictFfmpeg } = require('../server');
   assert.ok(strictFfmpeg('Lavf/61.7.100'));

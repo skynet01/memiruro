@@ -151,6 +151,11 @@ function createApp() {
   app.get('/:config/configure', sendLanding);
 
   app.get('/health', (req, res) => res.json({ ok: true, version: addonInterface.manifest.version }));
+  // Provider and host health, back-off and the last discovery run.
+  app.get('/health/sources', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(addonInterface.sourceHealth.snapshot());
+  });
 
   app.use('/images', express.static(path.join(__dirname, 'public', 'images'), { maxAge: '7d' }));
 
@@ -185,6 +190,10 @@ if (require.main === module) {
     logger.info(`Miruro addon listening on http://127.0.0.1:${port}/manifest.json`);
     logger.info(`Public origin: ${addonInterface.publicOrigin()}`);
     addonInterface.apiClient.startMirrorProbes();
+    // Health is restored in the background; until then the static order applies.
+    const { sourceHealth, sourceDiscovery } = addonInterface;
+    sourceHealth.load().finally(() => sourceHealth.startAutosave());
+    sourceDiscovery.start();
   });
   // Longer than nginx's upstream keep-alive, so nginx never reuses a socket
   // Node is closing (which shows up as a 502 on /play).
@@ -198,7 +207,10 @@ if (require.main === module) {
   for (const signal of ['SIGTERM', 'SIGINT']) {
     process.once(signal, () => {
       logger.info(`${signal} received, shutting down`);
-      server.close(() => process.exit(0));
+      addonInterface.sourceDiscovery.stop();
+      // Best effort: keep what was learned (bounded by the store timeout).
+      addonInterface.sourceHealth.save().catch(() => {});
+      server.close(() => setTimeout(() => process.exit(0), 300).unref());
       server.closeIdleConnections?.();
       setTimeout(() => process.exit(0), 5000).unref();
     });

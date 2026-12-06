@@ -12,6 +12,8 @@ const MiruroApiClient = require('./lib/clients/miruro_api_client');
 const HlsProxy = require('./lib/services/hls_proxy');
 const IdResolver = require('./lib/services/id_resolver');
 const PlaybackService = require('./lib/services/playback_service');
+const SourceHealth = require('./lib/services/source_health');
+const SourceDiscovery = require('./lib/services/source_discovery');
 const { cacheWrap } = require('./lib/cache');
 const { CatalogHandler, MetaHandler, StreamHandler, SubtitlesHandler } = require('./lib/handlers');
 
@@ -25,7 +27,15 @@ if (!proxySecret) {
 }
 
 const apiClient = new MiruroApiClient(config, logger);
+// Provider and host health, saved to the shared Redis (own namespace) when
+// one is configured. Loaded and saved by server.js, never on a request path.
+const sourceHealth = new SourceHealth({
+  logger,
+  store: SourceHealth.createRedisStore(config.cache.enabled ? config.cache.redisUrl : null, logger)
+});
+PlaybackService.useHealth(sourceHealth);
 const hlsProxy = new HlsProxy({
+  health: sourceHealth,
   secret: proxySecret,
   baseUrl: config.getPublicUrl,
   streamBaseUrl: () => config.server.streamUrl,
@@ -46,7 +56,15 @@ const playbackService = new PlaybackService({
   api: apiClient,
   proxy: hlsProxy,
   logger,
-  excludedProviders: config.streams.excludedProviders
+  excludedProviders: config.streams.excludedProviders,
+  health: sourceHealth
+});
+const sourceDiscovery = new SourceDiscovery({
+  api: apiClient,
+  playback: playbackService,
+  health: sourceHealth,
+  logger,
+  envExcluded: config.streams.excludedProviders
 });
 const streamHandler = new StreamHandler({
   api: apiClient,
@@ -134,5 +152,7 @@ module.exports = builder.getInterface();
 module.exports.apiClient = apiClient;
 module.exports.hlsProxy = hlsProxy;
 module.exports.playbackService = playbackService;
+module.exports.sourceHealth = sourceHealth;
+module.exports.sourceDiscovery = sourceDiscovery;
 module.exports.publicOrigin = publicOrigin;
 module.exports.access = require('./lib/middleware/access').createAccess({ password: config.access.password, secret: proxySecret, logger });
