@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.1 (2026-12-06)
+
+- Reopening an episode after a later segment failed now tries another source first. Before, a check of the first segment alone could pick the same broken source again.
+- Direct falls back to a warm proxied source when its own group times out, and returns to Direct as soon as the group recovers. A Direct playlist that would send the player to plain HTTP is served proxied instead.
+- Health records only fresh upstream answers, so a cached playlist can't clear a CDN's rate-limit wait. Failures on separate audio hosts and shared CDN hosts are charged to the right provider. An HTML error page sent mid-playback with status 200 counts as a failure and never reaches the player as video.
+- A demoted provider is dropped from existing play links. The daily check waits out a host's `Retry-After`, probes each distinct stream, and no longer demotes a provider whose dub works. A Redis outage at startup no longer erases saved health once Redis returns.
+- A malformed `/play` answer is treated as a failed lookup and never replaces the last good copy. Slow lookups return the last usable stream list. Malformed Kitsu and Cinemeta answers are no longer cached as missing titles.
+- Episode lists that stall no longer hide title details. A stale episode count no longer hides a newly released episode. One missing absolute number no longer swaps IMDb episodes.
+- Multi-audio checks the audio group at the selected quality. Subtitle playlists have an upper size bound, and more provider language codes map correctly.
+- Maintenance has Redis deadlines and can't extend a key another writer just replaced. Playback tokens are redacted in logs whatever the route's case. Standalone Compose passes `ADDON_PASSWORD` to the container.
+
 ## 1.5.0 (2026-12-05)
 
 - Source selection keeps health records per provider and host in Redis, so they survive restarts. A 401, 403 or 429 benches the host at once and the provider after three strikes. The bench doubles with each strike, follows `Retry-After`, and clears on the first success. Live success rate and start time order sources within each tier.
