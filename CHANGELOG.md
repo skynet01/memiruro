@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.6 (unreleased)
+
+- Configure has a Server status panel, closed by default. Open it to check provider and host health, daily discovery, playback counts, persistence and the fallback cap. Refresh updates the data; check times show the full date on hover.
+- Log out sits in the top-right corner of the Configure header and stays visible on narrow screens.
+- `/configure/api/status` uses the Configure session and returns the same status data as `/health/sources`, without source URLs, tokens or install keys.
+
 ## 1.5.5 (2026-12-06)
 
 - After logging in or out behind a proxy that strips the install prefix, Configure now redirects to the right address. Before, the prefix appeared twice and the page didn't load.

@@ -159,6 +159,12 @@ function createApp() {
   };
   app.get(['/', '/configure', '/:config/configure'], configureAccess.requirePage, sendLanding);
 
+  const sendSourceStatus = (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(addonInterface.sourceHealth.snapshot());
+  };
+  app.get('/configure/api/status', configureAccess.requireApi, sendSourceStatus);
+
   // The page uses a protected SDK namespace; installed Stremio URLs stay public.
   app.use('/configure/api', configureAccess.requireApi, access.guard, getRouter({
     manifest: addonInterface.manifest,
@@ -171,10 +177,7 @@ function createApp() {
 
   app.get('/health', (req, res) => res.json({ ok: true, version: addonInterface.manifest.version }));
   // Provider and host health, back-off and the last discovery run.
-  app.get('/health/sources', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(addonInterface.sourceHealth.snapshot());
-  });
+  app.get('/health/sources', sendSourceStatus);
 
   app.use('/images', express.static(path.join(__dirname, 'public', 'images'), { maxAge: '7d' }));
 

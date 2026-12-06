@@ -49,6 +49,43 @@ function login(request, body = { username: 'miruro', password: 'page-password' }
 }
 const cookieOf = response => response.headers.get('set-cookie').split(';')[0];
 
+test('status requires a Configure session and shares the public health snapshot without secrets', async t => {
+  const now = Date.now();
+  t.mock.method(addon.sourceHealth, 'now', () => now);
+  addon.sourceHealth.recordFailure({ provider: 'icarus', url: 'https://blocked.example/video?token=secret-media', error: 'denied' });
+  for (const stripped of [false, true]) {
+    const request = await serve(t, { prefix: PREFIX, stripped });
+    const denied = await request('/configure/api/status');
+    assert.equal(denied.status, 401);
+    assert.equal(denied.headers.get('cache-control'), 'no-store');
+    assert.ok((await denied.json()).error);
+    const cookie = cookieOf(await login(request));
+    const response = await request('/configure/api/status', { headers: { Cookie: cookie } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const body = await response.json();
+    const publicHealth = await (await request('/health/sources')).json();
+    assert.deepEqual(body, publicHealth);
+    assert.ok(body.providers.length);
+    assert.ok(body.hosts.some(h => h.name === 'blocked.example'));
+    assert.ok(body.playback.window.selections);
+    assert.ok(body.playback.fallbackCap);
+    assert.ok(body.persistence.lastLoad);
+    assert.ok(body.discovery);
+    assert.doesNotMatch(JSON.stringify(body), /https?:|token|secret|installKey|signedUrl|page-password/i);
+  }
+});
+
+test('authenticated Configure has a closed status panel and logout inside the header', async t => {
+  const request = await serve(t);
+  const cookie = cookieOf(await login(request));
+  const html = await (await request('/configure', { headers: { Cookie: cookie } })).text();
+  assert.match(html, /<details\b[^>]*id="serverStatus"[^>]*>\s*<summary>Server status<\/summary>/);
+  assert.doesNotMatch(html.match(/<details\b[^>]*id="serverStatus"[^>]*>/)[0], /\bopen\b/);
+  assert.match(html.match(/<header>[\s\S]*?<\/header>/)[0], /class="logout"[^>]*>Log out<\/a>/);
+  assert.doesNotMatch(html, /\u2014/);
+});
+
 test('landing and configure variants render an accessible login without a Basic Auth challenge', async t => {
   const request = await serve(t);
   for (const path of ['/', '/configure', '/configure/', '/%7B%22audio%22%3A%22dub%22%7D/configure', '/CONFIGURE']) {
