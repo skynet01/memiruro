@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.7 (unreleased)
+
+- Stream descriptions use `{video}` and `{audioformat}` for a format line such as `🎞️ 1080p 🔊 AAC 2.0`. Missing audio codecs and AAC channels come from the existing 4 KB MPEG-TS probe when available. Empty parts disappear, custom `{tags}` and `{audiotags}` keep their previous output, and backup entries still use only the master playlist.
+
 ## 1.5.6 (2026-12-06)
 
 - Dub drops subtitle files also attached to the episode's soft-sub or sub tracks, even when a provider serves them from another mirror host or with a different signed query. On Texhnolyze episode 2 the English dub no longer shows Japanese-script subtitles. Unique Dub captions and signs stay available. Dub no longer borrows soft-sub subtitles. Multi-audio keeps the original-audio subtitles.

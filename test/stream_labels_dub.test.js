@@ -98,7 +98,7 @@ test('backup labels fetch only first candidate masters in parallel, cap tags, an
   assert.equal(calls.length, 2);
   assert.ok(calls.every(url => url.endsWith('/master.m3u8')));
   for (const stream of streams.slice(1)) {
-    assert.match(stream.title, /720p AAC/);
+    assert.match(stream.title, /🎞️ 720p 🔊 AAC/);
     assert.doesNotMatch(stream.title, /1080p|DD\+/);
   }
   assert.doesNotMatch(streams[0].title, /720p/);
@@ -128,7 +128,7 @@ for (const [codec, label] of [['mp4a.40.2', 'AAC'], ['ac-3', 'DD'], ['ec-3', 'DD
   test(`backup format maps ${codec} to ${label}`, async () => {
     const { handler } = backupFixture(async url => ({ text: master.replace('mp4a.40.2', codec), finalUrl: url }));
     const { streams } = await handler.handle({ id: 'miruro:x:2' });
-    assert.ok(streams.slice(1).every(s => s.title.split('\n').includes(`1080p ${label}`)));
+    assert.ok(streams.slice(1).every(s => s.title.split('\n').includes(`🎞️ 1080p 🔊 ${label}`)));
   });
 }
 
@@ -144,13 +144,15 @@ test('subtitle language tag names filtered languages, limits to three and preser
   assert.equal(custom('all'), '💬 English, Spanish, French +2\n5 subtitles');
   assert.equal(custom(['es', 'en']), '💬 Spanish, English\n2 subtitles');
   assert.equal(custom(['ko']), '💬 English\n1 subtitles', 'label follows the actual fallback tracks');
-  const infoFor = () => ({ tags: { tags: ['1080p'], audio: 'AAC' } });
+  const infoFor = () => ({ tags: { resolution: '1080p', tags: ['1080p'], audio: 'AAC' } });
   const streams = buildStreams(data, { ...options, infoFor });
-  assert.match(streams[0].title, /1080p AAC\n💬 English, Spanish/);
+  assert.match(streams[0].title, /🎞️ 1080p 🔊 AAC\n💬 English, Spanish/);
   const empty = texhnolyze({ unique: false });
   assert.doesNotMatch(buildStreams(empty, options).find(s => s.name.includes('Dub')).title, /💬/);
   const { DEFAULT_DESCRIPTION, TAGS } = require('../lib/constants');
-  assert.match(DEFAULT_DESCRIPTION, /\{tags\} \{audiotags\}\n\{sublanguages\}/);
+  assert.match(DEFAULT_DESCRIPTION, /\{video\} \{audioformat\}\n\{sublanguages\}/);
+  assert.ok(TAGS.video);
+  assert.ok(TAGS.audioformat);
   assert.ok(TAGS.sublanguages);
   assert.strictEqual(require('../lib/transformers/stream_format').TAGS, TAGS, 'Configure uses the shared tag list');
 });
