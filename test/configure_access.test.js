@@ -76,13 +76,14 @@ test('status requires a Configure session and shares the public health snapshot 
   }
 });
 
-test('authenticated Configure has a closed status panel and logout inside the header', async t => {
+test('authenticated Configure has a corner status pill with a closed popover next to logout', async t => {
   const request = await serve(t);
   const cookie = cookieOf(await login(request));
   const html = await (await request('/configure', { headers: { Cookie: cookie } })).text();
-  assert.match(html, /<details\b[^>]*id="serverStatus"[^>]*>\s*<summary>Server status<\/summary>/);
-  assert.doesNotMatch(html.match(/<details\b[^>]*id="serverStatus"[^>]*>/)[0], /\bopen\b/);
-  assert.match(html.match(/<header>[\s\S]*?<\/header>/)[0], /class="logout"[^>]*>Log out<\/a>/);
+  const header = html.match(/<header>[\s\S]*?<\/header>/)[0];
+  assert.match(header, /class="corner"[\s\S]*id="statusPill"[\s\S]*class="logout"[^>]*>Log out<\/a>/);
+  assert.match(header, /<div class="pop" id="statusPop"[^>]*\bhidden\b/);
+  assert.match(header, /aria-expanded="false"/);
   assert.doesNotMatch(html, /\u2014/);
 });
 

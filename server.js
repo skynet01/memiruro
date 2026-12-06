@@ -161,7 +161,10 @@ function createApp() {
 
   const sendSourceStatus = (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(addonInterface.sourceHealth.snapshot());
+    // Providers switched off on purpose (EXCLUDED_PROVIDERS, not yet promoted)
+    // so status views can show them as off instead of down.
+    res.json({ ...addonInterface.sourceHealth.snapshot(),
+      excluded: addonInterface.sourceHealth.excludedFor(config.streams.excludedProviders) });
   };
   app.get('/configure/api/status', configureAccess.requireApi, sendSourceStatus);
 

@@ -13,11 +13,22 @@ function runPage(pathname, { audio = 'all', route, shelves, preview = false, sta
   const defaultRoute = html.match(/var DEFAULT_ROUTE = "(\w+)"/)[1];
   const els = {};
   const initial = { audio, quality: 'auto', subs: 'playlist', skip: 'off' };
-  const node = () => ({ children: [], ownText: '',
+  const node = () => ({ children: [], ownText: '', style: {}, attrs: {}, className: '',
     get textContent() { return this.ownText + this.children.map(child => child.textContent).join(' '); },
     set textContent(value) { this.ownText = String(value); this.children = []; },
+    set innerHTML(value) { this.ownText = String(value).replace(/<[^>]+>/g, ''); this.children = []; },
     appendChild(child) { this.children.push(child); },
-    events: {}, addEventListener(name, callback) { this.events[name] = callback; }
+    classList: { add() {}, remove() {} },
+    setAttribute(name, value) { this.attrs[name] = value; },
+    contains(other) { return other === this; },
+    focus() {},
+    events: {}, handlers: {},
+    // Like the DOM: every listener runs; events[name] calls them all.
+    addEventListener(name, callback) {
+      (this.handlers[name] = this.handlers[name] || []).push(callback);
+      const all = this.handlers[name];
+      this.events[name] = (...args) => { let out; for (const fn of all) out = fn(...args); return out; };
+    }
   });
   const el = id => (els[id] = els[id] || Object.assign(node(), { value: initial[id] || '', href: '', hidden: false }));
   const fetched = [];
@@ -30,8 +41,10 @@ function runPage(pathname, { audio = 'all', route, shelves, preview = false, sta
     document: {
       getElementById: id => (id === 'entries' || (id === 'previewForm' && !preview) ? null : el(id)),
       querySelectorAll: sel => (sel.includes('route') ? routeInputs : sel.includes('shelf') ? shelfInputs : Object.values(els)),
-      createElement: node
+      createElement: node,
+      addEventListener() {}
     },
+    setInterval: () => 0, clearInterval() {}, clearTimeout() {},
     navigator: { clipboard: { writeText: async () => {} } },
     encodeURIComponent, decodeURIComponent, JSON, setTimeout,
     fetch: async url => { fetched.push(url); return { ok: !!statusResponse, json: async () => statusResponse || {} }; }
@@ -47,53 +60,55 @@ test('default choices give a plain manifest URL behind a path prefix', () => {
   assert.strictEqual(runPage('/configure').els.install.href, 'stremio://ai.example.com/manifest.json');
 });
 
-test('status loads only on opening or refresh, without install configuration in its URL', async () => {
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('status loads once for the pill and again on refresh, without install configuration in its URL', async () => {
   const { els, fetched } = runPage('/miruro/tok/%7B%22key%22%3A%22install-secret%22%7D/configure', {
     statusResponse: { providers: [], hosts: [] }
   });
-  assert.deepStrictEqual(fetched, []);
-  els.serverStatus.open = false;
-  await els.serverStatus.events.toggle();
-  assert.deepStrictEqual(fetched, []);
-  els.serverStatus.open = true;
-  await els.serverStatus.events.toggle();
+  await settle();
   assert.deepStrictEqual(fetched, ['https://ai.example.com/miruro/tok/configure/api/status']);
+  assert.strictEqual(els.statusPop.hidden, false, 'the stub starts visible; the real popover starts hidden');
   await els.statusRefresh.events.click();
   assert.strictEqual(fetched.length, 2);
-  assert.match(els.statusContent.textContent, /No host data/);
+  assert.strictEqual(els.statusLabel.textContent, 'All good');
 });
 
-test('status shows source states, recent hosts, relative checks and playback summaries', async () => {
+test('status pill and popover summarize providers, hosts and plays at a glance', async () => {
   const ago = seconds => new Date(Date.now() - seconds * 1000).toISOString();
   const { els } = runPage('/configure', { statusResponse: {
+    excluded: ['kickassanime'],
     providers: [
-      { name: 'healthy', samples: 4, score: 0.9, startMs: 120, lastOkAt: ago(240) },
-      { name: 'blocked', samples: 3, score: 0.2, startMs: null, benchedForSeconds: 180, lastFailAt: ago(60), lastFailure: 'denied' },
-      { name: 'new', samples: 0, prior: true, score: 0.7999999999999999 }
+      { name: 'icarus', samples: 4, score: 0.9, startMs: 600, lastOkAt: ago(240) },
+      { name: 'anikoto', samples: 3, score: 0.2, startMs: null, benchedForSeconds: 180, lastFailAt: ago(60), lastFailure: 'denied' },
+      { name: 'kickassanime', samples: 2, score: 0.5, benchedForSeconds: 300 }
     ],
-    hosts: Array.from({ length: 12 }, (_, i) => ({ name: 'host' + i + '.example', samples: 1, lastOkAt: ago(600 - i * 10) })),
-    discovery: { lastRun: { at: ago(300), titles: ['a', 'b'], changes: { promoted: ['healthy'], demoted: ['blocked'] } } },
-    playback: { window: { startedAt: ago(900), selections: { ok: 8, failed: 2 }, paths: { direct: 4, fallback: 3, directNoProxy: 1 }, selectionMs: { p95: 250 }, api: { ok: 10, blocked: 2, timeouts: 1 } },
-      fallbackCap: { day: '2026-12-06', bytes: 1073741824, limitBytes: 2147483648, hit: true } },
-    persistence: { enabled: false }
+    hosts: [{ name: 'a.example', benchedForSeconds: 0 }, { name: 'b.example', benchedForSeconds: 60 }],
+    discovery: { lastRun: { at: ago(3 * 3600) } },
+    playback: { window: { selections: { ok: 8, failed: 2 }, api: { ok: 10, timeouts: 1 } },
+      fallbackCap: { bytes: 1073741824, limitBytes: 214748364800, hit: false } }
   } });
-  els.serverStatus.open = true;
-  await els.serverStatus.events.toggle();
-  const text = els.statusContent.textContent;
-  for (const value of ['Up', 'Benched', '3 min left', 'Unknown', '0.9', '120 ms', '4 min ago', 'denied', '2 more', 'Promotions healthy', 'Demotions blocked', 'Titles probed 2', 'Plays OK 8', 'Plays failed 2', 'Direct 4', 'Fallback 3', 'directNoProxy 1', 'p95 selection 250 ms', 'Miruro API OK 10', 'Miruro API errors 3', 'Cap reached', '1 GiB / 2 GiB']) assert.ok(text.includes(value), value + ': ' + text);
-  assert.ok(text.indexOf('host11.example') < text.indexOf('host10.example'));
-  assert.ok(!text.includes('host0.example'));
-  assert.ok(!text.includes('999999999'), 'scores are rounded for display');
-  const nodes = node => [node, ...node.children.flatMap(nodes)];
-  assert.ok(nodes(els.statusContent).some(n => n.title && n.dateTime && n.textContent === '4 min ago'));
+  await settle();
+  // The switched-off provider doesn't count as down.
+  assert.strictEqual(els.statusLabel.textContent, '1 provider down');
+  assert.strictEqual(els.statusDot.className, 'dot warn');
+  const rows = els.srcs.textContent;
+  assert.match(rows, /icarus/); assert.match(rows, /0\.6 s/);
+  assert.match(rows, /anikoto/); assert.match(rows, /down/);
+  assert.match(rows, /kickassanime/); assert.match(rows, /off/);
+  const facts = els.facts.textContent;
+  assert.match(facts, /8 plays this hour, 2 failed/);
+  assert.match(facts, /Miruro API 1 errors/);
+  assert.match(facts, /1 video hosts up, 1 benched/);
+  assert.match(facts, /1 of 200 GiB today/);
+  assert.match(facts, /Daily source check 3 h ago/);
 });
 
-test('status fetch errors leave a short message and allow retry', async () => {
+test('status fetch errors show a short message and allow retry', async () => {
   const { els, fetched } = runPage('/configure');
-  els.serverStatus.open = true;
-  await els.serverStatus.events.toggle();
-  assert.match(els.statusMessage.textContent, /Could not load status/);
-  assert.strictEqual(els.statusRefresh.disabled, false);
+  await settle();
+  assert.strictEqual(els.statusLabel.textContent, 'Status unavailable');
+  assert.strictEqual(els.popTitle.textContent, 'Could not load status');
   await els.statusRefresh.events.click();
   assert.strictEqual(fetched.length, 2);
 });
@@ -166,7 +181,7 @@ test('edited subtitle languages update the install link and the preview request'
   assert.strictEqual(els.url.textContent, prefix + '/manifest.json');
   els.previewQuery.value = 'Frieren';
   els.previewForm.events.submit({ preventDefault() {} });
-  assert.deepStrictEqual(fetched, ['https://ai.example.com/miruro/tok/configure/api/' + encodeURIComponent(JSON.stringify({ sublangs: ['es', 'en'] })) + '/catalog/anime/miruro_search/search=Frieren.json']);
+  assert.deepStrictEqual(fetched.filter(url => !url.endsWith('/configure/api/status')), ['https://ai.example.com/miruro/tok/configure/api/' + encodeURIComponent(JSON.stringify({ sublangs: ['es', 'en'] })) + '/catalog/anime/miruro_search/search=Frieren.json']);
   els.sublangs.value = 'all';
   els.sublangs.events.input();
   assert.match(decodeURIComponent(els.url.textContent), /"sublangs":"all"/);
