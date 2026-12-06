@@ -86,3 +86,8 @@ test('SRT normalizes one-digit hours and whitespace-only block separators', () =
   assert.doesNotMatch(tools.vttSegment(out, { start: 0, end: 60 }), /Later|00:02:/);
   assert.match(tools.vttSegment(out, { start: 120, end: 180 }), /Later/);
 });
+
+test('SRT conversion preserves existing WebVTT-compatible markup and entities', () => {
+  const out = HlsProxy.srtToVtt('1\n00:00:01,000 --> 00:00:02,000\n<i>A &amp; B</i> --> C\n');
+  assert.match(out, /<i>A &amp; B<\/i> --&gt; C/);
+});

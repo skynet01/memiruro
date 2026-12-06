@@ -58,11 +58,14 @@ for (const encoding of ['utf8', 'utf16le', 'utf16be']) {
 }
 
 test('subtitle HTML errors and non-subtitle bodies are rejected and never memoized', async () => {
-  for (const body of ['<!doctype html><html>Expired</html>', '{"error":"expired"}']) {
+  for (const [body, hinted] of [
+    ['<!doctype html><html>Expired</html>', false], ['{"error":"expired"}', false],
+    ['<!-- expired --><html>Expired</html>', true], ['{"error":"expired"}', true]
+  ]) {
     const proxy = makeProxy();
     let calls = 0;
     proxy.fetchUpstream = async () => ({ res: new Response(++calls === 1 ? body : ass) });
-    const target = { url: 'https://cdn.example/sub.jpeg', headers: {} };
+    const target = { url: 'https://cdn.example/sub.jpeg', headers: {}, ass: hinted };
     await assert.rejects(proxy._subtitleText(target), error => error.status === 502);
     assert.match((await proxy._subtitleText(target)).vtt, /Hello/);
     assert.equal(calls, 2);
@@ -101,5 +104,24 @@ test('subtitle byte limit cancels oversized bodies without memoizing them', asyn
   assert.equal(cancelled, true);
   assert.equal(proxy.subtitleMemo.bytes, 0);
   assert.equal(proxy.subtitleDownloads.size, 0);
+});
+
+test('stalled subtitle bodies keep their shared deadline and release their slot', async t => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', () => timeout(30));
+  const proxy = makeProxy();
+  let cancelled = false;
+  proxy.fetchUpstream = async () => ({ res: new Response(new ReadableStream({
+    start() {}, cancel() { cancelled = true; }
+  })) });
+  await serve(proxy, async base => {
+    const url = proxy.proxyUrl('https://cdn.example/stalled.vtt', {}, undefined, 'subtitle', base, { extra: { w: 1 } });
+    const response = await fetch(url);
+    assert.equal(response.status, 504);
+    assert.equal(cancelled, true);
+    assert.equal(proxy.subtitleActiveDownloads, 0);
+    assert.equal(proxy.subtitleDownloads.size, 0);
+    assert.equal(proxy.subtitleMemo.bytes, 0);
+  });
 });
 
