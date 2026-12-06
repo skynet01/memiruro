@@ -255,7 +255,7 @@ test('getPlayback staleOk serves the last good payload when a lookup fails', asy
   const cache = recordingCache();
   // The 60 s copy is not cached here, so every call goes upstream.
   const api = new MiruroApiClient(config, logger, {
-    fetch: async () => (up ? response(200, { providers: { a: 1 } }) : response(404, { detail: 'gone' })),
+    fetch: async () => (up ? response(200, { tracks: [{ track: 'ssub', providers: [] }] }) : response(404, { detail: 'gone' })),
     cacheWrap: noCache, cacheGet: cache.get, cacheSet: cache.set, sleep: async () => {}
   });
   const first = await api.getPlayback('z', 1);
@@ -265,7 +265,7 @@ test('getPlayback staleOk serves the last good payload when a lookup fails', asy
   up = false;
   await assert.rejects(api.getPlayback('z', 2, { staleOk: true }), 'nothing cached for episode 2');
   const stale = await api.getPlayback('z', 1, { staleOk: true });
-  assert.deepStrictEqual([stale.providers, stale.__stale, stale.__fetchedAt], [{ a: 1 }, true, first.__fetchedAt]);
+  assert.deepStrictEqual([stale.tracks, stale.__stale, stale.__fetchedAt], [first.tracks, true, first.__fetchedAt]);
   api.failures.clear();
   await assert.rejects(api.getPlayback('z', 1), 'without staleOk the error stands');
 });
