@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.5.6 (unreleased)
+## 1.5.6 (2026-12-06)
 
-- Dub drops subtitle files also attached to the episode's soft-sub or sub tracks, even when their query strings differ. Unique Dub captions and signs stay available. Dub no longer borrows soft-sub subtitles. Multi-audio keeps the original-audio subtitles.
+- Dub drops subtitle files also attached to the episode's soft-sub or sub tracks, even when a provider serves them from another mirror host or with a different signed query. On Texhnolyze episode 2 the English dub no longer shows Japanese-script subtitles. Unique Dub captions and signs stay available. Dub no longer borrows soft-sub subtitles. Multi-audio keeps the original-audio subtitles.
 - Direct backup entries show resolution and audio format when their first source's master playlist loads within the existing label budget. These checks fetch no media segments and reuse cached playlists.
 - Stream descriptions list the included subtitle languages after the format line. The new `{sublanguages}` tag shows up to three language names, then `+N`, after subtitle filtering. Custom templates can still use `{subtitles}` for the track count.
 - Configure has a Server status panel, closed by default. Open it to check provider and host health, daily discovery, playback counts, persistence and the fallback cap. Refresh updates the data; check times show the full date on hover.

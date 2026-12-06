@@ -194,3 +194,18 @@ test('Multi-audio keeps original-script subtitles when only the sub track suppli
   assert.match(playlist, /TYPE=SUBTITLES/);
   assert.match(proxy.verify(playlist.match(/\/hls\/([^/]+)\/subs.m3u8/)[1]).url, /token=sub/);
 });
+
+test('Dub drops the Japanese-script file when a provider serves it from another mirror host', () => {
+  // Texhnolyze E2: anikoto's dub copy of eng-2.vtt sits on a different random
+  // subdomain than its soft-sub copy; icarus has no dub-only file left.
+  const path = '/anime/8b6dd7db9af4/a10431a875bd/subtitles/eng-2.vtt';
+  const icarusFile = 'https://sparrow.ferncove.top/a/4cd3c805175b.jpeg';
+  const server = { server: 's', headers: { Referer: 'https://r.example/' }, streams: [{ url: 'https://cdn.example/m.m3u8', format: 'hls' }] };
+  const provider = (name, files) => ({ provider: name, servers: [server], subtitles: files.map(file => ({ file, language: 'en', label: 'English' })) });
+  const data = { tracks: [
+    { track: 'ssub', providers: [provider('anikoto', ['https://ow13u.mysubsplay.com' + path]), provider('icarus', [icarusFile])] },
+    { track: 'dub', providers: [provider('anikoto', ['https://4gmkc.mysubsplay.com' + path]), provider('icarus', [icarusFile])] }
+  ] };
+  assert.equal(PlaybackService.subtitlesForOption(data, 'dub', []), null);
+  assert.ok(PlaybackService.subtitlesForOption(data, 'original', []));
+});

@@ -1,6 +1,6 @@
 # Miruro handoff
 
-Miruro 1.5.5 went live on December 6, 2026. 1.5.4 replaced the browser password popup with an in-page Configure login and added a Trellis manifest URL; 1.5.5 fixed its redirect behind nginx. 1.5.3 added Telegram alerts and a daily fallback traffic cap to the 1.5.2 playback monitoring. 1.5.1 fixed the Astra 6.2 audit of 1.5.0. Since 1.5.0, source selection learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [1.5.5 release](https://github.com/skynet01/memiruro/releases/tag/v1.5.5) and [changelog](../CHANGELOG.md).
+Miruro 1.5.6 went live on December 6, 2026. It removes Japanese-script subtitles from Dub entries, shows format on backup entries, lists included subtitle languages in stream descriptions, moves Log out to the corner and adds a Server status panel to Configure. Before that, 1.5.5 went live the same day. 1.5.4 replaced the browser password popup with an in-page Configure login and added a Trellis manifest URL; 1.5.5 fixed its redirect behind nginx. 1.5.3 added Telegram alerts and a daily fallback traffic cap to the 1.5.2 playback monitoring. 1.5.1 fixed the Astra 6.2 audit of 1.5.0. Since 1.5.0, source selection learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [1.5.6 release](https://github.com/skynet01/memiruro/releases/tag/v1.5.6) and [changelog](../CHANGELOG.md).
 
 ## Playback and configuration
 
