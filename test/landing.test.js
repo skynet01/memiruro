@@ -110,7 +110,7 @@ test('edited subtitle languages update the install link and the preview request'
   assert.strictEqual(els.url.textContent, prefix + '/manifest.json');
   els.previewQuery.value = 'Frieren';
   els.previewForm.events.submit({ preventDefault() {} });
-  assert.deepStrictEqual(fetched, [prefix + '/catalog/anime/miruro_search/search=Frieren.json']);
+  assert.deepStrictEqual(fetched, ['https://ai.example.com/miruro/tok/configure/api/' + encodeURIComponent(JSON.stringify({ sublangs: ['es', 'en'] })) + '/catalog/anime/miruro_search/search=Frieren.json']);
   els.sublangs.value = 'all';
   els.sublangs.events.input();
   assert.match(decodeURIComponent(els.url.textContent), /"sublangs":"all"/);

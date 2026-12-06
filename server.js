@@ -18,6 +18,7 @@ const constants = require('./lib/constants');
 const logger = require('./lib/logger');
 const addonInterface = require('./addon');
 const landingHtml = require('./lib/templates/landing_template');
+const { createConfigureAccess } = require('./lib/middleware/configure_access');
 const { setProxyHeaders } = require('./lib/services/hls_proxy');
 const PlaybackService = require('./lib/services/playback_service');
 const {
@@ -131,24 +132,41 @@ function createApp() {
 
   // Optional password: unlock endpoint, then a guard on every Stremio route.
   const { access } = addonInterface;
-  app.post('/unlock', express.json({ limit: '2kb' }), access.unlock);
-  app.use(access.guard);
-
-  const html = landingHtml(addonInterface.manifest, {
+  const pageOptions = {
     locked: access.enabled,
     catalogs: constants.CATALOGS,
-    routes: {
-      server: !!config.server.streamUrl,
-      defaultRoute: config.streams.defaultRoute
-    }
+    routes: { server: !!config.server.streamUrl, defaultRoute: config.streams.defaultRoute }
+  };
+  const configureAccess = createConfigureAccess({
+    ...config.configure,
+    secret: addonInterface.hlsProxy.secret,
+    publicUrl: config.server.publicUrl,
+    renderLogin: login => landingHtml(addonInterface.manifest, { ...pageOptions, login })
   });
+  app.post('/configure/login', configureAccess.limitLogin,
+    express.urlencoded({ extended: false, limit: '2kb' }), express.json({ limit: '2kb' }), configureAccess.login);
+  app.get('/configure/logout', configureAccess.logout);
+  app.post('/unlock', configureAccess.requireApi, express.json({ limit: '2kb' }), access.unlock);
+  app.use(access.guard);
+
   const sendLanding = (req, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8');
-    res.end(html);
+    res.end(landingHtml(addonInterface.manifest, {
+      ...pageOptions,
+      logoutUrl: configureAccess.enabled ? configureAccess.configureUrl(req) + '/logout' : null
+    }));
   };
-  app.get('/', sendLanding);
-  app.get('/configure', sendLanding);
-  app.get('/:config/configure', sendLanding);
+  app.get(['/', '/configure', '/:config/configure'], configureAccess.requirePage, sendLanding);
+
+  // The page uses a protected SDK namespace; installed Stremio URLs stay public.
+  app.use('/configure/api', configureAccess.requireApi, access.guard, getRouter({
+    manifest: addonInterface.manifest,
+    get: async (...args) => {
+      const result = await addonInterface.get(...args);
+      const { cacheMaxAge, staleRevalidate, staleError, ...preview } = result;
+      return preview;
+    }
+  }));
 
   app.get('/health', (req, res) => res.json({ ok: true, version: addonInterface.manifest.version }));
   // Provider and host health, back-off and the last discovery run.

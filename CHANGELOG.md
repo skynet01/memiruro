@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.4 (unreleased)
+
+- Configure has an in-page login with password-manager support when `CONFIGURE_PASSWORD` is set. Sessions last 30 days, logout clears the cookie, and changing the password ends existing sessions. Login attempts are limited to five per client IP every 15 minutes. Manifest, playback and other addon resources stay public unless `ADDON_PASSWORD` is set.
+
 ## 1.5.3 (2026-12-06)
 
 - Alert and recovery lines report API contract changes, blocked mirrors, playback failures, fallback traffic, the daily fallback cap and repeated host benches. Daily provider promotions and demotions produce notices. Per-title warnings stay local to the logs.

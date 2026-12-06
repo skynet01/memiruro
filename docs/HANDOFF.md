@@ -4,6 +4,9 @@ Miruro 1.5.3 went live on December 6, 2026. It adds Telegram alerts and a daily 
 
 ## Playback and configuration
 
+- The local `codex/configure-login` branch adds the pending 1.5.4 Configure login. `CONFIGURE_PASSWORD` enables it; `CONFIGURE_USERNAME` defaults to `miruro`. It uses 30-day signed cookies and protects the landing page, Configure, `/unlock` and `/configure/api` previews. Stremio routes, `/play`, `/hls` and health remain public with `ADDON_PASSWORD` unset. No deployment or nginx change was made. At deployment, pass these env vars into Oracle's Compose service and remove the configure-only Basic Auth rule. `HLS_PROXY_SECRET` must stay stable for sessions to survive restarts.
+- Local verification on December 6: `npm test` passed 348 tests, with one Compose test skipped without Docker. The login and preview tests cover both stripped and mounted prefixes. Browser rendering was unavailable, so mobile layout was checked in the template only.
+
 - Source health is kept per provider and per host in Redis. A 401, 403 or 429 benches the host at once and the provider after three strikes. The bench doubles with each strike, follows `Retry-After`, and clears on the first success. `/health/sources` shows scores and benches.
 - The daily discovery run samples four titles on the low-priority lane. Providers excluded by `EXCLUDED_PROVIDERS` return for proxied playback after six healthy checks in a row. Direct entries keep the exclusion. `SOURCE_DISCOVERY_INTERVAL_MS=0` turns it off.
 - Maintenance runs every six hours. It caps Miruro's Redis keys at seven days and drops expired in-memory entries. `CACHE_MAINTENANCE_MS=0` turns it off.
