@@ -195,6 +195,7 @@ if (require.main === module) {
     const { sourceHealth, sourceDiscovery } = addonInterface;
     sourceHealth.load().finally(() => sourceHealth.startAutosave());
     sourceDiscovery.start();
+    addonInterface.playbackStats.start();
     // Every 6 h: cap Redis keys at a week and drop expired in-memory entries.
     const { playbackService, hlsProxy } = addonInterface;
     maintenance = require('./lib/services/maintenance').startMaintenance({
@@ -215,6 +216,7 @@ if (require.main === module) {
     process.once(signal, () => {
       logger.info(`${signal} received, shutting down`);
       addonInterface.sourceDiscovery.stop();
+      addonInterface.playbackStats.stop();
       maintenance?.stop();
       // Best effort: keep what was learned (bounded by the store timeout).
       addonInterface.sourceHealth.save().catch(() => {});

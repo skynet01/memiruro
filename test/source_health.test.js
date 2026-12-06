@@ -115,3 +115,43 @@ test('Redis store fails open quickly when Redis is unreachable', async () => {
   assert.strictEqual(await h.load(), false);
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started}ms`);
 });
+
+test('health status tracks Redis attempts, outcomes and last successful load/save times', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  let now = 1000000;
+  let state = null;
+  let failLoad = false;
+  let failSave = false;
+  const h = new SourceHealth({ now: () => now, stats: new Stats(), store: {
+    load: async () => { if (failLoad) throw new Error('redis://secret@host'); return state; },
+    save: async value => { if (failSave) throw new Error('secret'); state = value; }
+  } });
+  assert.equal(h.snapshot().persistence.lastLoad.outcome, 'not_attempted');
+  await h.load();
+  assert.equal(h.snapshot().persistence.lastLoad.outcome, 'missing');
+  h.recordFailure({ provider: 'icarus', url: 'https://cdn.example/a?token=secret', error: 'denied' });
+  assert.deepEqual(h.snapshot().playback.window.benches.hosts, [{ name: 'cdn.example', count: 1 }]);
+  h.recordFailure({ provider: 'icarus', url: 'https://cdn.example/b', error: 'denied' });
+  h.recordFailure({ provider: 'icarus', url: 'https://cdn.example/c', error: 'denied' });
+  assert.deepEqual(h.snapshot().playback.window.benches.providers, [{ name: 'icarus', count: 1 }]);
+  assert.equal(h.snapshot().playback.window.benches.hosts[0].count, 1, 'extending an active bench is not a new bench');
+  await h.save();
+  const savedAt = new Date(now).toISOString();
+  assert.equal(h.snapshot().persistence.lastSave.outcome, 'saved');
+  assert.equal(h.snapshot().persistence.lastSavedAt, savedAt);
+  now += 1000;
+  await h.load();
+  const loadedAt = new Date(now).toISOString();
+  assert.equal(h.snapshot().persistence.lastLoad.outcome, 'restored');
+  assert.equal(h.snapshot().persistence.lastLoadedAt, loadedAt);
+  now += 1000;
+  failLoad = true; failSave = true; h.dirty = true;
+  await h.load(); await h.save();
+  const p = h.snapshot().persistence;
+  assert.equal(p.lastLoad.outcome, 'error');
+  assert.equal(p.lastSave.outcome, 'error');
+  assert.equal(p.lastLoadedAt, loadedAt);
+  assert.equal(p.lastSavedAt, savedAt);
+  assert.doesNotMatch(JSON.stringify(h.snapshot()), /secret|token=/);
+  assert.equal(new SourceHealth().snapshot().persistence.lastLoad.outcome, 'disabled');
+});

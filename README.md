@@ -122,6 +122,14 @@ To keep video off a CDN like Cloudflare, add a DNS-only hostname that reaches th
 | `RATE_LIMIT_MAX` | `600` per 15 min | General limit; `/hls` and `/play` share `RATE_LIMIT_HLS_MAX` (600/min) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`, `silent` |
 
+## Monitoring
+
+Read `docker compose logs miruro-addon` for the hourly `Playback stats` JSON line. Each line reports and resets the current window. `PLAYBACK_STATS_INTERVAL_MS` sets the interval (default `3600000`); `0` disables logs, and the timer stays off in tests.
+
+Summaries use WARN above 10% selection failures, above `PLAYBACK_STATS_FALLBACK_WARN_BYTES` (default 5 GiB, `5368709120`), or after more than three new benches for one host. Three failed selections for one title and episode in ten minutes also warn, at most once per ten minutes.
+
+`/health/sources` adds `playback.window` and `playback.lifetime`: selections, Direct/fallback/proxied paths, relayed bytes, HLS failures, benches, stale reuse and approximate p50/p95 selection times. Prewarms do not count as plays. `persistence` shows Redis attempt outcomes and last successful load/save times. `discovery.lastRun` has the time, title IDs and state changes. No stream URLs, tokens or install keys appear. Pass the two environment variables to the addon container when using shared Compose.
+
 ## Tests
 
 ```bash

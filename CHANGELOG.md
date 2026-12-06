@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.2 (unreleased)
+
+- Hourly playback summaries count selections, Direct and fallback paths, relayed bytes, HLS failures, benches and stale reuse. High failure rates, fallback traffic and repeated benches raise WARN logs. Repeated selection failures also name the title and episode.
+- `/health/sources` shows current and lifetime playback stats, Redis load/save times and outcomes, and the last discovery run's state changes.
+- The smoke test reports working Direct playback and proxied fallback separately. A working fallback passes, and the final line counts Direct successes, fallbacks and failures.
+
 ## 1.5.1 (2026-12-06)
 
 - Reopening an episode after a later segment failed now tries another source first. Before, a check of the first segment alone could pick the same broken source again.

@@ -253,3 +253,81 @@ test('child playlist tokens get a fresh lifetime', async () => {
     assert.ok(child.expiresAt > soon + 3000);
   });
 });
+
+test('telemetry follows signed fallback children and counts relayed media bytes only', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const p = makeProxy(async url => new Response(url.endsWith('m3u8') ? '#EXTM3U\n#EXTINF:6,\nseg.ts\n' : 'video-bytes'));
+  p.stats = new Stats();
+  let playlistBytes = 0;
+  await serve(p, async base => {
+    p.baseUrl = () => base;
+    const playlist = p.rewritePlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n', 'https://cdn.example/master', {}, undefined, base, { fallback: true });
+    const child = playlist.split('\n').find(l => l && !l.startsWith('#'));
+    assert.equal(p.verify(tokenOf(child)).fallback, true);
+    const media = await (await fetch(child)).text();
+    playlistBytes = Buffer.byteLength(media);
+    const segment = media.split('\n').find(l => l && !l.startsWith('#'));
+    assert.equal(p.verify(tokenOf(segment)).fallback, true);
+    assert.equal(await (await fetch(segment)).text(), 'video-bytes');
+    await fetch(segment, { method: 'HEAD' });
+    const regular = p.proxyUrl('https://cdn.example/other.ts', {}, undefined, 'media', base);
+    await (await fetch(regular)).text();
+  });
+  const w = p.stats.snapshot().window;
+  assert.equal(w.fallbackBytes, 11 + playlistBytes);
+  assert.equal(w.proxiedMediaBytes, 22);
+});
+
+test('telemetry counts each upstream HLS failure once without requiring source health', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const p = makeProxy(async () => new Response('denied', { status: 403 }));
+  p.stats = new Stats();
+  await serve(p, async base => {
+    const url = p.proxyUrl('https://cdn.example/seg.ts?token=secret', {}, undefined, 'media', base);
+    assert.equal((await fetch(url)).status, 502);
+    assert.equal((await fetch(base + '/hls/bad/seg.ts')).status, 403);
+  });
+  const w = p.stats.snapshot().window;
+  assert.equal(w.hlsFailures.total, 1);
+  assert.equal(w.hlsFailures.byClass.denied, 1);
+  assert.deepEqual(w.hlsFailures.byHost, [{ name: 'cdn.example', count: 1 }]);
+});
+
+test('mid-body HLS failures are counted once against the final redirected host', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const p = makeProxy(async url => {
+    if (url.startsWith('https://entry.example/')) return new Response(null, { status: 302, headers: { Location: 'https://media.example/seg.ts' } });
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(Buffer.alloc(188, 0x47));
+        setTimeout(() => controller.error(Object.assign(new Error('upstream reset'), { code: 'ECONNRESET' })), 20);
+      }
+    }));
+  });
+  p.stats = new Stats();
+  await serve(p, async base => {
+    const response = await fetch(p.proxyUrl('https://entry.example/seg.ts', {}, undefined, 'media', base));
+    await assert.rejects(response.text());
+  });
+  const w = p.stats.snapshot().window;
+  assert.equal(w.proxiedMediaBytes, 188);
+  assert.equal(w.hlsFailures.total, 1);
+  assert.equal(w.hlsFailures.byClass.network, 1);
+  assert.equal(w.hlsFailures.byHost[0].name, 'media.example');
+});
+
+test('fallback subtitle playlists and segments count toward fallback bytes', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const p = makeProxy(async () => new Response('WEBVTT\n\n00:00.000 --> 00:03.000\nHello\n'));
+  p.stats = new Stats();
+  await serve(p, async base => {
+    p.baseUrl = () => base;
+    const url = p.subtitlePlaylistUrl('https://subs.example/en.vtt', {}, { base, durationSeconds: 6, fallback: true });
+    const text = await (await fetch(url)).text();
+    const child = text.split('\n').find(l => l && !l.startsWith('#'));
+    assert.equal(p.verify(tokenOf(child)).fallback, true);
+    const segment = await (await fetch(child)).text();
+    assert.equal(p.stats.snapshot().window.fallbackBytes, Buffer.byteLength(text) + Buffer.byteLength(segment));
+    assert.equal(p.stats.snapshot().window.proxiedMediaBytes, 0);
+  });
+});

@@ -6,6 +6,9 @@
  * poster loads, meta has videos, streams resolve, the first stream's playlist
  * is #EXTM3U, and one media segment returns 206 with bytes.
  */
+const { classifyDirectPlayback } = require('./smoke_classification');
+const directCounts = { direct: 0, fallback: 0, failed: 0 };
+const directSummary = () => console.log(`direct: ${directCounts.direct} ok, fallback: ${directCounts.fallback}, failed: ${directCounts.failed}`);
 const base = (process.argv[2] || process.env.ADDON_URL || 'http://127.0.0.1:61328').replace(/\/+$/, '');
 let failures = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failures++; return cond; };
@@ -132,19 +135,45 @@ const json = async (path) => (await get(path)).json();
   for (const s of ds.filter(x => !/^Backup/.test(x.title))) {
     const headers = s.behaviorHints.proxyHeaders.request;
     const t0 = Date.now();
-    const master = await (await fetch(s.url, { headers })).text();
-    const first = master.split('\n').find(l => l && !l.startsWith('#')) || '';
-    const absolute = /^https?:\/\//.test(first) && !first.includes('/hls/');
-    let mediaUrl = first;
-    if (/#EXT-X-STREAM-INF/.test(master)) {
-      const media = await (await fetch(mediaUrl, { headers })).text();
-      mediaUrl = new URL(media.split('\n').find(l => l && !l.startsWith('#')), mediaUrl).toString();
+    let counted = false;
+    try {
+      const response = await fetch(s.url, { headers });
+      const master = await response.text();
+      let mediaUrl = new URL(master.split('\n').find(l => l && !l.startsWith('#')), s.url).toString();
+      let variantOk = true;
+      if (/#EXT-X-STREAM-INF/.test(master)) {
+        const child = await fetch(mediaUrl, { headers });
+        const media = await child.text();
+        variantOk = child.ok && media.startsWith('#EXTM3U');
+        mediaUrl = new URL(media.split('\n').find(l => l && !l.startsWith('#')), child.url).toString();
+      }
+      const seg = await fetch(mediaUrl, { headers: { ...headers, Range: 'bytes=0-1023' } });
+      const bytes = (await seg.arrayBuffer()).byteLength;
+      const outcome = classifyDirectPlayback({ masterOk: response.ok && master.startsWith('#EXTM3U'),
+        variantOk, mediaUrl, segmentStatus: seg.status, bytes });
+      directCounts[outcome]++;
+      counted = true;
+      ok(outcome !== 'failed',
+        `  direct ${s.name.split('\n')[1]}: picked in ${Date.now() - t0}ms, ${outcome === 'fallback' ? 'fallback to proxy' : outcome}, segment ${seg.status}, ${bytes} bytes`);
+      const fallbackResponse = await fetch(s.url);
+      const fallback = await fallbackResponse.text();
+      let fallbackUrl = new URL(fallback.split('\n').find(l => l && !l.startsWith('#')), s.url).toString();
+      let fallbackVariantOk = true;
+      if (/#EXT-X-STREAM-INF/.test(fallback)) {
+        const child = await fetch(fallbackUrl);
+        const text = await child.text();
+        fallbackVariantOk = child.ok && text.startsWith('#EXTM3U');
+        fallbackUrl = new URL(text.split('\n').find(l => l && !l.startsWith('#')), child.url).toString();
+      }
+      const fallbackSeg = await fetch(fallbackUrl, { headers: { Range: 'bytes=0-1023' } });
+      const fallbackBytes = (await fallbackSeg.arrayBuffer()).byteLength;
+      ok(classifyDirectPlayback({ masterOk: fallbackResponse.ok && fallback.startsWith('#EXTM3U'),
+        variantOk: fallbackVariantOk, mediaUrl: fallbackUrl, segmentStatus: fallbackSeg.status, bytes: fallbackBytes }) === 'fallback',
+      '  without Stremio proxy headers the same entry falls back to proxying');
+    } catch (err) {
+      if (!counted) directCounts.failed++;
+      ok(false, `  direct ${s.name.split('\n')[1]}: ${err.message}`);
     }
-    const seg = await fetch(mediaUrl, { headers: { ...headers, Range: 'bytes=0-1023' } });
-    ok(absolute && (seg.status === 206 || seg.status === 200),
-      `  direct ${s.name.split('\n')[1]}: picked in ${Date.now() - t0}ms, source URLs ${absolute ? 'absolute' : 'PROXIED'}, segment ${seg.status} from ${new URL(mediaUrl).host}`);
-    const fallback = await (await fetch(s.url)).text();
-    ok(/\/hls\//.test(fallback), '  without Stremio proxy headers the same entry falls back to proxying');
   }
 
   const shelves = await json(`${cfgPath({ shelves: 'popular,updated' })}/manifest.json`);
@@ -171,5 +200,6 @@ const json = async (path) => (await get(path)).json();
   ok(nativeSubs.subtitles?.length === 0, 'subtitle resource skips native Miruro ids');
 
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+  directSummary();
   process.exit(failures ? 1 : 0);
-})().catch((err) => { console.error(err); process.exit(1); });
+})().catch((err) => { console.error(err); directSummary(); process.exit(1); });

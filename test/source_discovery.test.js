@@ -69,6 +69,10 @@ test('an env-excluded provider is promoted after enough healthy samples and drop
   failing.health.discovery.promoted = ['kickassanime'];
   const summary = await failing.discovery.runOnce();
   assert.deepStrictEqual(summary.demoted, ['kickassanime']);
+  assert.deepStrictEqual(failing.health.snapshot().discovery.lastRun.changes.demoted, ['kickassanime']);
+  assert.ok(failing.health.snapshot().discovery.lastRun.changes.benched.includes('kaa.cdn'));
+  assert.ok(failing.health.snapshot().discovery.lastRun.at);
+  assert.equal(failing.health.snapshot().discovery.lastRun.titles.length, 3);
   assert.ok(summary.benched.includes('kaa.cdn'));
 });
 

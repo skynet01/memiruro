@@ -105,3 +105,15 @@ test('a library title removed upstream does not keep the calendar incomplete', a
   const busy = await handler.handle({ id: 'miruro_calendar', extra: { calendarVideosIds: 'miruro:ok' } });
   assert.strictEqual(busy.cacheMaxAge, 30, 'transient errors still mark it incomplete');
 });
+
+test('telemetry distinguishes stale playback copies from stale stream lists returned', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const handler = streamHandler({
+    briefFor: () => ({ id: 'show', title: { romaji: 'Show' } }),
+    getPlayback: async () => ({ ...playable, __stale: true })
+  }, { resolve: async () => ({ id: 'show', episode: 1 }) });
+  handler.playback.stats = new Stats();
+  const result = await handler.handle({ type: 'anime', id: 'miruro:show:1', config: { route: 'server' } });
+  assert.ok(result.streams.length);
+  assert.deepStrictEqual(handler.playback.stats.snapshot().window.stale, { playCopies: 1, streamLists: 1 });
+});

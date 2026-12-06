@@ -366,3 +366,42 @@ test('playlist subtitles wrap a media-only winner in a master', async () => {
   assert.match(master, /TYPE=SUBTITLES/);
   assert.match(master, /#EXT-X-STREAM-INF:[^\n]+\nhttps:\/\/cdn.example\/video.m3u8/);
 });
+
+test('telemetry counts served plays once, with Direct and fallback paths, excluding prewarms', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const svc = service(cdn().fetch);
+  svc.stats = new Stats();
+  const payload = { a: 'x', e: 1, t: 'dub' };
+  await svc.prewarm(payload);
+  assert.equal(svc.stats.snapshot().window.selections.ok, 0);
+  await svc.resolve(payload);
+  const direct = { ...payload, d: 1, r: 'https://r/' };
+  await svc.resolve(direct, { absolute: true });
+  const fallback = await svc.resolve(direct);
+  assert.equal(svc.proxy.verify(firstToken(fallback)).fallback, true);
+  assert.deepEqual(svc.stats.snapshot().window.paths, { direct: 1, fallback: 1, proxied: 1 });
+  assert.equal(svc.stats.snapshot().window.selections.ok, 3);
+});
+
+test('telemetry counts final selection errors and stale playback copies', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const svc = service(cdn().fetch, async () => ({ ...playback, __stale: true }));
+  svc.stats = new Stats();
+  await svc.resolve({ a: 'x', e: 1, t: 'dub' });
+  assert.equal(svc.stats.snapshot().window.stale.playCopies, 1);
+  svc._pick = async () => { throw Object.assign(new Error('busy'), { status: 503 }); };
+  await assert.rejects(svc.resolve({ a: 'x', e: 2, t: 'original' }));
+  assert.equal(svc.stats.snapshot().window.selections.byStatus[503], 1);
+});
+
+test('an unused background stale lookup does not count as stale playback reuse', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const svc = service(cdn().fetch);
+  svc.stats = new Stats();
+  const payload = { a: 'x', e: 1, t: 'dub' };
+  await svc.resolve(payload);
+  svc.peek(payload).sourcesAt -= 100000;
+  svc.api.getPlayback = async () => ({ ...playback, __stale: true });
+  await svc.resolve(payload);
+  assert.equal(svc.stats.snapshot().window.stale.playCopies, 0);
+});

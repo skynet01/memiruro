@@ -59,6 +59,12 @@ test('/health/sources reports provider health as JSON', async () => {
     assert.ok(body.providers.some(p => p.name === 'anikoto' && p.prior), 'providers without history show their prior');
     assert.ok(body.hosts.some(h => h.name === 'blocked.cdn' && h.benchedForSeconds > 0));
     assert.ok(Array.isArray(body.discovery.promoted));
+    assert.ok(body.playback.window.selections);
+    assert.ok(body.playback.lifetime.selections);
+    assert.equal(body.persistence.enabled, false);
+    assert.equal(body.persistence.lastLoad.outcome, 'disabled');
+    assert.equal(body.persistence.lastLoadedAt, null);
+    assert.doesNotMatch(JSON.stringify(body), /HLS_PROXY_SECRET|installKey|signedUrl/);
   } finally {
     server.close();
   }

@@ -2,6 +2,17 @@
 
 Miruro 1.5.1 went live on December 6, 2026, at `8039a44`. It fixes the Astra 6.2 audit of 1.5.0 on top of the 1.5.0 changes. Since 1.5.0, source selection learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [1.5.1 release](https://github.com/skynet01/memiruro/releases/tag/v1.5.1) and [changelog](../CHANGELOG.md).
 
+## Local playback observability work
+
+The `codex/playback-observability` branch adds the unreleased 1.5.2 monitoring changes. Production remains 1.5.1. No push or deployment was performed.
+
+- One hourly `Playback stats` JSON line reports the window, then resets it. `/health/sources` keeps both the current window and lifetime totals since boot. Prewarms do not count as plays.
+- Signed fallback markers follow HLS children, including subtitles. Fallback bytes count response bodies; proxied media bytes count media only. Logs and status retain no source URLs or tokens.
+- `PLAYBACK_STATS_INTERVAL_MS=0` disables summary logs. `PLAYBACK_STATS_FALLBACK_WARN_BYTES` defaults to 5 GiB. WARN thresholds are above 10% selection failures, above the byte threshold, or more than three new benches for one host in a window. Repeated title/episode selection failures warn separately.
+- Redis attempt outcomes and last successful load/save times are process-local. The last discovery run retains its state changes. The smoke gate accepts working proxied fallbacks and prints separate Direct totals.
+- Verified locally: `npm test` has 313 tests, with 312 passing and one Docker Compose check skipped because Compose is unavailable. Tests cover counters, reset, warning thresholds, title warning limits, relay bytes, status fields, stale reuse, discovery changes and smoke classification. The live smoke gate remains for a later release.
+- Metrics keep up to 500 named hosts/providers plus overflow counts and show the top ten tracked names. Percentiles use fixed buckets within about 10%. Fallback bytes include HLS playlists and subtitle bodies; proxied media bytes exclude them.
+
 ## Playback and configuration
 
 - Source health is kept per provider and per host in Redis. A 401, 403 or 429 benches the host at once and the provider after three strikes. The bench doubles with each strike, follows `Retry-After`, and clears on the first success. `/health/sources` shows scores and benches.
