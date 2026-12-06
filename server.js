@@ -185,6 +185,7 @@ function createApp() {
 
 if (require.main === module) {
   const app = createApp();
+  let maintenance = null;
   const server = app.listen(config.server.port, () => {
     const port = server.address().port;
     logger.info(`Miruro addon listening on http://127.0.0.1:${port}/manifest.json`);
@@ -194,6 +195,12 @@ if (require.main === module) {
     const { sourceHealth, sourceDiscovery } = addonInterface;
     sourceHealth.load().finally(() => sourceHealth.startAutosave());
     sourceDiscovery.start();
+    // Every 6 h: cap Redis keys at a week and drop expired in-memory entries.
+    const { playbackService, hlsProxy } = addonInterface;
+    maintenance = require('./lib/services/maintenance').startMaintenance({
+      logger,
+      prunables: [playbackService.choices, playbackService.bad, playbackService.keptPlayback, hlsProxy.subtitleMemo, hlsProxy.playlistMemo]
+    });
   });
   // Longer than nginx's upstream keep-alive, so nginx never reuses a socket
   // Node is closing (which shows up as a 502 on /play).
@@ -208,6 +215,7 @@ if (require.main === module) {
     process.once(signal, () => {
       logger.info(`${signal} received, shutting down`);
       addonInterface.sourceDiscovery.stop();
+      maintenance?.stop();
       // Best effort: keep what was learned (bounded by the store timeout).
       addonInterface.sourceHealth.save().catch(() => {});
       server.close(() => setTimeout(() => process.exit(0), 300).unref());
