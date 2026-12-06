@@ -1,6 +1,6 @@
 # Miruro handoff
 
-Miruro 1.5.0 went live on December 6, 2026, at `ca900e2`. Source selection now learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [release](https://github.com/skynet01/memiruro/releases/tag/v1.5.0) and [changelog](../CHANGELOG.md).
+Miruro 1.5.1 went live on December 6, 2026, at `8039a44`. It fixes the Astra 6.2 audit of 1.5.0 on top of the 1.5.0 changes. Since 1.5.0, source selection learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [1.5.1 release](https://github.com/skynet01/memiruro/releases/tag/v1.5.1) and [changelog](../CHANGELOG.md).
 
 ## Playback and configuration
 
@@ -12,12 +12,10 @@ Miruro 1.5.0 went live on December 6, 2026, at `ca900e2`. Source selection now l
 
 ## Verified on December 6, 2026
 
-- All 249 tests passed. The production smoke test passed and the manifest reports 1.5.0.
-- AVPlayer rendered English and Spanish cues 20 minutes into Demon Slayer: Infinity Castle on production.
+- All 293 tests passed; one Compose test skips without Docker. The production smoke test passed and the manifest reports 1.5.1.
+- AVPlayer rendered English and Spanish cues 15 minutes into Demon Slayer: Infinity Castle on production after the 1.5.1 deploy.
 - From a client outside the VM, a click right after the stream list started in 40 to 160 ms. A click 85 seconds later took 0.75 to 1.3 seconds.
 
 ## Open checks
 
-- The Astra 6.2 audit of 1.5.0 found one P1 and twenty P2 issues, none fixed yet. The P1: after a later segment fails, reopening the episode can pick the same broken source again.
 - Stremio client presentation for the calendar and new-episode notifications is still unverified.
-- Standalone Compose does not pass `ADDON_PASSWORD` to the container. Oracle uses Nginx authentication instead.
