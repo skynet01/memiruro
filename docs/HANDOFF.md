@@ -1,6 +1,6 @@
 # Miruro handoff
 
-Miruro 1.5.3 went live on December 6, 2026. It adds Telegram alerts and a daily fallback traffic cap to the 1.5.2 playback monitoring. 1.5.1 fixed the Astra 6.2 audit of 1.5.0. Since 1.5.0, source selection learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [1.5.3 release](https://github.com/skynet01/memiruro/releases/tag/v1.5.3) and [changelog](../CHANGELOG.md).
+Miruro 1.5.5 went live on December 6, 2026. 1.5.4 replaced the browser password popup with an in-page Configure login and added a Trellis manifest URL; 1.5.5 fixed its redirect behind nginx. 1.5.3 added Telegram alerts and a daily fallback traffic cap to the 1.5.2 playback monitoring. 1.5.1 fixed the Astra 6.2 audit of 1.5.0. Since 1.5.0, source selection learns from failures, a daily check probes every provider, and Direct falls back to proxied playback when its sources fail. See the [1.5.5 release](https://github.com/skynet01/memiruro/releases/tag/v1.5.5) and [changelog](../CHANGELOG.md).
 
 ## Playback and configuration
 
@@ -14,7 +14,8 @@ Miruro 1.5.3 went live on December 6, 2026. It adds Telegram alerts and a daily 
 - Every hour the addon logs a `Playback stats` line. The README Monitoring section defines alert thresholds, recovery rules and the status fields. A single title warning has no `ALERT` prefix.
 - `ops/miruro_watch.py` runs on Oracle from `miruro-watch.timer` every 5 minutes. It forwards the addon's `ALERT`, `RECOVERED` and `NOTICE` lines to Telegram, using the bot in `/etc/bandwidth-watch.env`. It also runs `scripts/smoke.js` daily after 14:00 UTC and alerts after two failures 15 minutes apart. State is in `/var/lib/miruro-watch/state.json`. Reinstall after edits with `sudo install -m 0755 ops/miruro_watch.py /usr/local/libexec/`.
 - Direct fallbacks stop at 200 GiB per UTC day (`FALLBACK_DAILY_CAP_BYTES`).
-- HLS subtitles, opt-in auto-skip and the password-protected Configure page work as in 1.4.
+- Configure uses an in-page login (`CONFIGURE_USERNAME`, `CONFIGURE_PASSWORD` from `MIRURO_CONFIGURE_PASSWORD` in `/opt/usenet-stack/.env`). Nginx Basic Auth for Miruro was removed (backups in `/root/*-2026-12-06*`). `INTERNAL_URL=http://miruro-addon:61328` adds a Trellis manifest URL to the page.
+- HLS subtitles and opt-in auto-skip work as in 1.4.
 
 ## Verified on December 6, 2026
 
@@ -25,6 +26,8 @@ Miruro 1.5.3 went live on December 6, 2026. It adds Telegram alerts and a daily 
 
 ## Open checks
 
+- Texhnolyze: subtitle files match the audio within 0.2 seconds on episode 2, and the timestamp map is correct. The Dub entry reuses the Japanese-script English file, so it won't match English dub speech.
+- Docker logs reset on every deploy because the container is recreated. Past sessions can't be inspected after a release.
 - FFmpeg-based players ignore `X-TIMESTAMP-MAP`, so in-stream subtitles probably show about 1.4 seconds early in mpv. This is unverified in a real mpv player.
 - Stremio client presentation for the calendar and new-episode notifications is still unverified.
 
