@@ -201,6 +201,49 @@ test('HEAD does not download the body', async () => {
   assert.ok(pulled < 5, `pulled ${pulled} chunks`);
 });
 
+test('playback-time media and playlist results feed source health; subtitles do not', async () => {
+  const SourceHealth = require('../lib/services/source_health');
+  const health = new SourceHealth();
+  health.noteHost('https://seg.cdn/a.ts', 'icarus');
+  const p = makeProxy(async (url) => {
+    if (url.includes('/blocked.ts') || url.includes('/sub.vtt')) return new Response('no', { status: 403 });
+    return new Response('#EXTM3U\n#EXTINF:6,\nseg0.ts\n', { status: 200 });
+  });
+  p.health = health;
+  await serve(p, async (base) => {
+    const seg = await fetch(`${base}/hls/${p.sign('https://seg.cdn/blocked.ts', {}, undefined, 'media')}/seg.ts`);
+    assert.strictEqual(seg.status, 502, 'client still sees the usual status');
+    assert.ok(health.isBenched('host', 'seg.cdn'));
+    assert.strictEqual(health.providers.get('icarus').lastFailure, 'denied', 'attributed to the provider');
+    await fetch(`${base}/hls/${p.sign('https://subs.cdn/sub.vtt', {}, undefined, 'subtitle', { w: 1 })}/sub.vtt`);
+    assert.ok(!health.hosts.has('subs.cdn'), 'subtitle hosts are not stream sources');
+    await (await fetch(`${base}/hls/${p.sign('https://seg.cdn/index.m3u8', {}, undefined, 'playlist')}/index.m3u8`)).text();
+    assert.ok(!health.isBenched('host', 'seg.cdn'), 'a served playlist clears the back-off');
+  });
+});
+
+test('upstream errors keep their real status and spot block pages', async () => {
+  const { upstreamError } = HlsProxy;
+  const err = upstreamError(new Response('x', { status: 403 }));
+  assert.strictEqual(err.status, 502);
+  assert.strictEqual(err.upstreamStatus, 403);
+  const challenge = upstreamError(new Response('x', { status: 503, headers: { 'cf-mitigated': 'challenge' } }));
+  assert.ok(challenge.challenge);
+  const p = makeProxy(async () => new Response('<!DOCTYPE html><title>Just a moment...</title>', { status: 200 }));
+  await assert.rejects(p.fetchPlaylist('https://cdn.example/m.m3u8', {}), e => e.failure === 'denied');
+  const q = makeProxy(async () => new Response('{"error":"x"}', { status: 200 }));
+  await assert.rejects(q.fetchPlaylist('https://cdn.example/m.m3u8', {}), e => e.failure === 'media');
+});
+
+test('non-http key URIs stay untouched and long upstream URLs still verify', () => {
+  const body = '#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key-id"\n#EXT-X-KEY:METHOD=AES-128,URI="data:text/plain;base64,AAAA"\n#EXTINF:6,\nseg0.ts\n';
+  const out = proxy.rewritePlaylist(body, 'https://cdn.example/v.m3u8', {}, undefined);
+  assert.match(out, /URI="skd:\/\/key-id"/);
+  assert.match(out, /URI="data:text\/plain;base64,AAAA"/);
+  const longUrl = `https://cdn.example/seg.ts?sig=${'a'.repeat(6500)}`;
+  assert.strictEqual(proxy.verify(proxy.sign(longUrl, { Referer: 'https://ref.example/' })).url, longUrl);
+});
+
 test('child playlist tokens get a fresh lifetime', async () => {
   const p = makeProxy(async () => new Response('#EXTM3U\n#EXTINF:6,\nseg0.ts\n', { status: 200 }));
   const soon = Math.floor(Date.now() / 1000) + 30;
