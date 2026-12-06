@@ -6,28 +6,32 @@ const { CATALOGS } = require('../lib/constants');
 
 const manifest = { name: 'Miruro', version: '1.1.0', description: 'd', logo: 'https://x/logo.png', catalogs: [] };
 
-function runPage(pathname, { audio = 'all', route, shelves, routes = { server: true, defaultRoute: 'direct' } } = {}) {
+function runPage(pathname, { audio = 'all', route, shelves, preview = false, routes = { server: true, defaultRoute: 'direct' } } = {}) {
   const html = landingHtml(manifest, { catalogs: CATALOGS, routes });
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   new vm.Script(script); // parses
   const defaultRoute = html.match(/var DEFAULT_ROUTE = "(\w+)"/)[1];
   const els = {};
   const initial = { audio, quality: 'auto', subs: 'playlist', skip: 'off' };
-  const el = id => (els[id] = els[id] || { value: initial[id] || '', textContent: '', href: '', hidden: false, addEventListener() {} });
+  const el = id => (els[id] = els[id] || { value: initial[id] || '', textContent: '', href: '', hidden: false,
+    events: {}, addEventListener(name, callback) { this.events[name] = callback; }, appendChild() {} });
+  const fetched = [];
+  if (preview) ['previewQuery', 'previewResults', 'previewStreams'].forEach(el);
   const routeInputs = ['direct', 'server', 'cloudflare'].map(v => ({ value: v, checked: v === (route || defaultRoute), addEventListener() {} }));
   const defaultsOn = CATALOGS.filter(c => c.defaultOn).map(c => c.key);
   const shelfInputs = CATALOGS.map(c => ({ value: c.key, checked: (shelves || defaultsOn).includes(c.key), addEventListener() {} }));
   vm.runInNewContext(script, {
     location: { pathname, origin: 'https://ai.example.com' },
     document: {
-      getElementById: id => (id === 'entries' || id === 'previewForm' ? null : el(id)),
-      querySelectorAll: sel => (sel.includes('route') ? routeInputs : sel.includes('shelf') ? shelfInputs : [])
+      getElementById: id => (id === 'entries' || (id === 'previewForm' && !preview) ? null : el(id)),
+      querySelectorAll: sel => (sel.includes('route') ? routeInputs : sel.includes('shelf') ? shelfInputs : Object.values(els)),
+      createElement: () => ({})
     },
     navigator: { clipboard: { writeText: async () => {} } },
     encodeURIComponent, decodeURIComponent, JSON, setTimeout,
-    fetch: async () => ({ ok: false, json: async () => ({}) })
+    fetch: async url => { fetched.push(url); return { ok: false, json: async () => ({}) }; }
   });
-  return { els, html };
+  return { els, html, fetched };
 }
 
 test('default choices give a plain manifest URL behind a path prefix', () => {
@@ -79,4 +83,35 @@ test('subtitle override and auto-skip survive reconfiguration behind a prefix', 
   const encoded = encodeURIComponent(JSON.stringify(config));
   const { els } = runPage(prefix + '/' + encoded + '/configure');
   assert.strictEqual(els.url.textContent, 'https://ai.example.com' + prefix + '/' + encoded + '/manifest.json');
+});
+
+test('subtitle languages restore and omit defaults or invalid input from install URLs', () => {
+  for (const value of [['pl', 'es'], 'all', 'pl,es']) {
+    const encoded = encodeURIComponent(JSON.stringify({ sublangs: value }));
+    const { els } = runPage('/miruro/tok/' + encoded + '/configure');
+    const config = JSON.parse(decodeURIComponent(els.url.textContent.split('/miruro/tok/')[1].replace('/manifest.json', '')));
+    assert.deepStrictEqual(config.sublangs, value === 'all' ? 'all' : ['pl', 'es']);
+    assert.strictEqual(els.sublangs.value, value === 'all' ? 'all' : 'pl, es');
+  }
+  for (const sublangs of [['en', 'es'], '', ['xx']]) {
+    const { els } = runPage('/' + encodeURIComponent(JSON.stringify({ sublangs })) + '/configure');
+    assert.strictEqual(els.url.textContent, 'https://ai.example.com/manifest.json');
+  }
+  const { els, html } = runPage('/configure');
+  assert.strictEqual(els.sublangs.value, 'en, es');
+  assert.match(html, /<label[^>]*for="sublangs"/);
+});
+
+test('edited subtitle languages update the install link and the preview request', () => {
+  const { els, fetched } = runPage('/miruro/tok/configure', { preview: true });
+  els.sublangs.value = ' ES, xx, en, es ';
+  els.sublangs.events.input();
+  const prefix = 'https://ai.example.com/miruro/tok/' + encodeURIComponent(JSON.stringify({ sublangs: ['es', 'en'] }));
+  assert.strictEqual(els.url.textContent, prefix + '/manifest.json');
+  els.previewQuery.value = 'Frieren';
+  els.previewForm.events.submit({ preventDefault() {} });
+  assert.deepStrictEqual(fetched, [prefix + '/catalog/anime/miruro_search/search=Frieren.json']);
+  els.sublangs.value = 'all';
+  els.sublangs.events.input();
+  assert.match(decodeURIComponent(els.url.textContent), /"sublangs":"all"/);
 });

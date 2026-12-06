@@ -157,7 +157,7 @@ test('subtitle resource shares the soft-sub tracks and skips native Miruro ids',
   assert.deepStrictEqual(await handler.handle({ type: 'anime', id: 'miruro:x:2' }), { subtitles: [] });
   assert.deepStrictEqual(await handler.handle({ type: 'series', id: 'tt456:1:1' }), { subtitles: [] });
   assert.deepStrictEqual(calls, []);
-  const result = await handler.handle({ type: 'series', id: 'tt123:1:2' });
+  const result = await handler.handle({ type: 'series', id: 'tt123:1:2', config: { sublangs: 'all' } });
   assert.deepStrictEqual(calls, [['x', 2]]);
   assert.deepStrictEqual(result.subtitles.map(s => s.lang), ['eng', 'chi']);
   const signed = proxy.verify(new URL(result.subtitles[0].url).pathname.split('/')[2]);
