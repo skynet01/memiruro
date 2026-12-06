@@ -131,3 +131,22 @@ test('auto-skip removes complete VOD segments, preserving maps and remaining tim
   const live = vod.replace('#EXT-X-ENDLIST', '');
   assert.strictEqual(t.cutMediaPlaylist(live, [[0, 6]]), live);
 });
+
+test('a source discontinuity right after a leading cut is dropped', () => {
+  const vod = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', '#EXTINF:6,', 'intro.ts', '#EXT-X-DISCONTINUITY', '#EXTINF:6,', 'a.ts',
+    '#EXT-X-DISCONTINUITY', '#EXTINF:6,', 'b.ts', '#EXT-X-ENDLIST', ''].join('\n');
+  const out = t.cutMediaPlaylist(vod, [[0, 6]]);
+  assert.match(out, /^#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\na\.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:6,\nb\.ts/);
+});
+
+test('defaultAudioUri finds the audio a variant starts with', () => {
+  const master = ['#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="en",URI="en.m3u8"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="ja",DEFAULT=YES,URI="ja.m3u8"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="b",LANGUAGE="ja",DEFAULT=YES,URI="other.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"', 'v1.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=2', 'v2.m3u8'].join('\n');
+  assert.strictEqual(t.defaultAudioUri(master, 'v1.m3u8'), 'ja.m3u8');
+  assert.strictEqual(t.defaultAudioUri(master, 'v2.m3u8'), null, 'muxed audio');
+  assert.strictEqual(t.defaultAudioUri(t.filterAudio(master, 'dub'), 'v1.m3u8'), 'en.m3u8');
+});

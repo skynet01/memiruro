@@ -280,7 +280,10 @@ test('subtitles: original uses the soft-sub set, dub its own provider or borrows
 test('multi-audio only picks a source whose playlist carries both audio languages', async () => {
   const multiMaster = '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="ja",NAME="Japanese",DEFAULT=YES,URI="ja.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="en",NAME="English",URI="en.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="de",NAME="German",URI="de.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nv.m3u8\n';
   const base = cdn({ delays: { 'dub-fast': 1, 'dub-slow': 30 } });
-  const fetch = async (url, init) => (url === 'https://dub-slow/m.m3u8' ? new Response(multiMaster, { status: 200 }) : base.fetch(url, init));
+  const fetch = async (url, init) => (url === 'https://dub-slow/m.m3u8' ? new Response(multiMaster, { status: 200 })
+    // The probe also loads the audio rendition the player starts with.
+    : /\/(ja|en|de)\.m3u8$/.test(url) ? new Response('#EXTM3U\n#EXTINF:6,\naudio0.ts\n', { status: 200 })
+      : base.fetch(url, init));
   const svc = service(fetch);
   const playlist = await svc.resolve({ a: 'x', e: 7, t: 'multi' });
   assert.deepStrictEqual([...playlist.matchAll(/TYPE=AUDIO[^\n]*LANGUAGE="(\w+)"/g)].map(m => m[1]), ['ja', 'en'], 'German dropped, both kept');
