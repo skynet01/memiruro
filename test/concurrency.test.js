@@ -35,7 +35,7 @@ test('concurrent catalog requests, watch requests and streams stay isolated unde
   addon.apiClient.getAnime = async id => anime(id);
   addon.apiClient.listEpisodes = async () => [{ episode_number: 1, aired_on: '2026-10-01' }];
   addon.apiClient.listCharacters = async () => [];
-  addon.apiClient.listAnimeWindow = async () => ids.map(anime);
+  addon.apiClient.listAnimeWindowInfo = async () => ({ items: ids.map(anime), fetchedAt: null });
   addon.apiClient.getPlayback = async id => ({ tracks: [{ track: 'ssub', providers: [{
     provider: 'icarus',
     subtitles: [{ file: 'https://subs.example/shared.vtt', language: 'en', label: 'English' }],

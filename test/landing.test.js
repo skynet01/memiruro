@@ -65,6 +65,14 @@ test('quality, subtitles and templates go into the URL only when changed', () =>
   assert.strictEqual(runPage('/configure').els.url.textContent, 'https://ai.example.com/manifest.json', 'defaults stay plain');
 });
 
+test('a slash in a template never reaches the URL as a path separator or %2F', () => {
+  const encoded = encodeURIComponent(JSON.stringify({ name: '{option} / {resolution}' }));
+  const { els } = runPage('/miruro/tok/' + encoded + '/configure');
+  const segment = els.url.textContent.split('/miruro/tok/')[1].replace('/manifest.json', '');
+  assert.ok(!segment.includes('/') && !/%2F/i.test(segment), segment);
+  assert.deepStrictEqual(JSON.parse(decodeURIComponent(segment)), { name: '{option} / {resolution}' });
+});
+
 test('subtitle override and auto-skip survive reconfiguration behind a prefix', () => {
   const config = { subs: 'both', skip: 'intro+outro' };
   const prefix = '/miruro/example';

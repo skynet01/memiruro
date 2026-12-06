@@ -1,0 +1,107 @@
+const test = require('node:test');
+const assert = require('node:assert');
+process.env.LOG_LEVEL = 'silent';
+const config = require('../lib/config');
+const { CatalogHandler, MetaHandler, StreamHandler, SubtitlesHandler } = require('../lib/handlers');
+const HlsProxy = require('../lib/services/hls_proxy');
+const PlaybackService = require('../lib/services/playback_service');
+const { MiruroApiError } = require('../lib/clients/miruro_api_client');
+
+const logger = { debug() {}, info() {}, warn() {}, error() {} };
+const playable = { tracks: [{ track: 'raw', providers: [{
+  provider: 'icarus', servers: [{ server: 'fixture', streams: [{ url: 'https://source.example/master.m3u8' }] }]
+}] }] };
+
+function streamHandler(api, resolver) {
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
+  const playback = new PlaybackService({ api, proxy, logger });
+  playback.prewarm = () => null;
+  return new StreamHandler({ api, logger, config, proxy, playback, resolver });
+}
+
+test('stream list uses a known brief instead of fetching the detail record', async () => {
+  const resolves = [];
+  const playbackOpts = [];
+  let detailCalls = 0;
+  const api = {
+    briefFor: id => (id === 'show' ? { id, status: 'RELEASING', episode_counts: { sub: 3 }, episode_duration_minutes: 24 } : null),
+    async getAnime() { detailCalls++; return {}; },
+    async getPlayback(id, ep, opts) { playbackOpts.push(opts); return playable; }
+  };
+  const resolver = { resolve: async (type, id, opts) => { resolves.push(opts); return { id: 'show', episode: 2 }; } };
+  const res = await streamHandler(api, resolver).handle({ type: 'series', id: 'anilist:1:2', config: { route: 'server' } });
+  assert.strictEqual(res.streams.length, 1);
+  assert.match(res.streams[0].title, /24 min/);
+  assert.strictEqual(detailCalls, 0);
+  assert.deepStrictEqual(resolves, [{ priority: 'high' }]);
+  assert.strictEqual(playbackOpts[0].staleOk, true);
+
+  const upcoming = await streamHandler(api, { resolve: async () => ({ id: 'show', episode: 5 }) })
+    .handle({ type: 'series', id: 'anilist:1:5', config: {} });
+  assert.deepStrictEqual(upcoming.streams, [], 'brief still answers "not out yet"');
+  assert.strictEqual(detailCalls, 0);
+});
+
+test('subtitle lookups resolve ids on the high lane', async () => {
+  const proxy = new HlsProxy({ secret: 'x', baseUrl: () => 'https://pub', ttlSeconds: 60 });
+  const lanes = [];
+  const handler = new SubtitlesHandler({
+    api: { async getPlayback() { return playable; } }, logger, config, proxy,
+    resolver: { resolve: async (type, id, opts) => { lanes.push(opts?.priority); return { id: 'x', episode: 1 }; } }
+  });
+  await handler.handle({ type: 'series', id: 'tt1:1:1' });
+  assert.deepStrictEqual(lanes, ['high']);
+});
+
+test('catalog max-age is what is left of the server copy; search keys are normalized', async () => {
+  const calls = [];
+  const api = {
+    async listAnimeWindowInfo(filters, skip) {
+      calls.push(filters);
+      return { items: [{ id: 'a', title: { romaji: 'a' } }], fetchedAt: Date.now() - 90 * 60 * 1000 };
+    }
+  };
+  const handler = new CatalogHandler(api, logger, config);
+  const res = await handler.handle({ id: 'miruro_popular', extra: {} });
+  assert.ok(Math.abs(res.cacheMaxAge - (config.cache.ttl.catalog - 90 * 60)) <= 1, `max-age ${res.cacheMaxAge}`);
+  await handler.handle({ id: 'miruro_search', extra: { search: '  FRIEREN \t Beyond ' } });
+  assert.strictEqual(calls[1].q, 'frieren beyond');
+});
+
+test('airing meta max-age is capped by the record\'s remaining lifetime', async () => {
+  const api = {
+    async getAnime() { return { id: 'a', title: { romaji: 'a' }, status: 'RELEASING' }; },
+    async listEpisodes() { return [{ episode_number: 1 }]; },
+    async listCharacters() { return [{ name: { full: 'x' }, voice_actors: [] }]; },
+    animeTtlLeft: () => 600
+  };
+  const res = await new MetaHandler(api, logger, config).handle({ id: 'miruro:a' });
+  assert.strictEqual(res.cacheMaxAge, 600);
+});
+
+test('genre links escape "/" inside the config segment', () => {
+  const link = new MetaHandler({}, logger, config)._genreLinker({ name: 'a / b' })('Action');
+  const manifestUrl = decodeURIComponent(link.split('/discover/')[1].split('/anime/')[0]);
+  const segment = manifestUrl.split('/').slice(-2)[0];
+  assert.ok(!/%2F/i.test(segment), segment);
+  assert.deepStrictEqual(JSON.parse(decodeURIComponent(segment)), { name: 'a / b' });
+});
+
+test('a library title removed upstream does not keep the calendar incomplete', async () => {
+  const api = {
+    async getAnime(id) {
+      if (id === 'gone') throw new MiruroApiError(404, 'not found');
+      return { id, title: { romaji: id }, status: 'RELEASING', episode_counts: { sub: 1 } };
+    },
+    async listEpisodes(id, opts) { assert.strictEqual(opts.status, 'RELEASING'); return [{ episode_number: 1 }]; },
+    animeTtlLeft: () => 1200
+  };
+  const handler = new CatalogHandler(api, logger, config);
+  const res = await handler.handle({ id: 'miruro_calendar', extra: { calendarVideosIds: 'miruro:gone,miruro:ok' } });
+  assert.deepStrictEqual(res.metasDetailed.map(m => m.id), ['miruro:ok']);
+  assert.strictEqual(res.cacheMaxAge, 1200);
+
+  api.getAnime = async () => { throw new MiruroApiError(503, 'busy'); };
+  const busy = await handler.handle({ id: 'miruro_calendar', extra: { calendarVideosIds: 'miruro:ok' } });
+  assert.strictEqual(busy.cacheMaxAge, 30, 'transient errors still mark it incomplete');
+});

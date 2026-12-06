@@ -208,19 +208,52 @@ test('full meta credits Japanese voice actors in main-role order and labels rati
 test('IMDb video mappings require one verified season with sequential episode rows and no split', () => {
   const series = { ...anime, external_ids: { imdb: ['tt123'] } };
   const eps = [
-    { episode_number: 1, absolute_number: 13, aired_season_number: 2 },
-    { episode_number: 2, absolute_number: 14, aired_season_number: 2 }
+    { episode_number: 1, absolute_number: 1, aired_season_number: 1 },
+    { episode_number: 2, absolute_number: 2, aired_season_number: 1 }
   ];
   const map = video => [video.imdb_id, video.imdbSeason, video.imdbEpisode];
   const full = toFullMeta(series, eps);
   assert.deepStrictEqual(full.videos.map(map), [
-    ['tt123', 2, 1], ['tt123', 2, 2], [undefined, undefined, undefined]
+    ['tt123', 1, 1], ['tt123', 1, 2], [undefined, undefined, undefined]
   ]);
+  const season2 = eps.map(ep => ({ ...ep, absolute_number: ep.absolute_number + 12, aired_season_number: 2 }));
   for (const meta of [
     toFullMeta({ ...series, title: { english: 'Series Part 2' } }, eps),
-    toFullMeta(series, [{ ...eps[0], absolute_number: 1, aired_season_number: 1 }, eps[1]]),
-    toFullMeta(series, [eps[1]])
+    toFullMeta(series, [eps[0], season2[1]]),
+    toFullMeta(series, [eps[1]]),
+    // A later season's start isn't known from one entry (could be its second cour).
+    toFullMeta(series, season2)
   ]) {
     assert.ok(meta.videos.every(v => v.imdb_id === undefined));
   }
+});
+
+test('a listed upcoming episode uses the scheduled air time, not midnight UTC', () => {
+  const airing = { id: 'a', title: { romaji: 'A' }, status: 'RELEASING', episode_counts: { sub: 3 },
+    next_airing: { episode_number: 4, air_at: '2026-12-12T14:00:00Z' } };
+  const eps = [1, 2, 3, 4].map(n => ({ episode_number: n, aired_on: `2026-12-${String(n * 3).padStart(2, '0')}` }));
+  const meta = toFullMeta(airing, eps);
+  assert.deepStrictEqual(meta.videos.map(v => v.released), [
+    '2026-12-03T00:00:00.000Z', '2026-12-06T00:00:00.000Z', '2026-12-09T00:00:00.000Z', '2026-12-12T14:00:00.000Z'
+  ]);
+  assert.strictEqual(meta.videos[3].available, false);
+});
+
+test('an unparsable next_airing date skips the upcoming row instead of failing the meta', () => {
+  const airing = { id: 'a', title: { romaji: 'A' }, status: 'RELEASING', episode_counts: { sub: 2 } };
+  for (const air_at of ['TBA', '', null]) {
+    const meta = toFullMeta({ ...airing, next_airing: { episode_number: 3, air_at } }, []);
+    assert.strictEqual(meta.videos.length, 2);
+  }
+});
+
+test('catalog art: sized TMDB logo, background and poster fallbacks', () => {
+  const meta = toCatalogMeta({ id: 'a', title: { romaji: 'A' }, cover_url: 'https://c/cover.jpg',
+    logo_url: 'https://image.tmdb.org/t/p/original/logo.png' });
+  assert.strictEqual(meta.logo, 'https://image.tmdb.org/t/p/w500/logo.png');
+  assert.strictEqual(meta.background, 'https://c/cover.jpg');
+  assert.strictEqual(toFullMeta({ id: 'a', title: { romaji: 'A' }, cover_url: 'https://c/cover.jpg' }).landscapePoster, undefined);
+  const bare = toCatalogMeta({ id: 'b', title: { romaji: 'B' } });
+  assert.match(bare.poster, /\/images\/logo\.png$/);
+  assert.strictEqual(bare.background, undefined);
 });

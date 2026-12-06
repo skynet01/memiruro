@@ -25,12 +25,12 @@ function fakeApi() {
   const calls = [];
   return {
     calls,
-    async listAnimeWindow(filters, skip) {
+    async listAnimeWindowInfo(filters, skip) {
       calls.push({ filters, skip });
-      return [{ id: `s${skip}`, title: { romaji: 'x' } }];
+      return { items: [{ id: `s${skip}`, title: { romaji: 'x' } }], fetchedAt: null };
     },
-    async trendingSeason() {
-      return Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, title: { romaji: `t${i}` } }));
+    async trendingSeasonInfo() {
+      return { data: Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, title: { romaji: `t${i}` } })), fetchedAt: null };
     }
   };
 }
