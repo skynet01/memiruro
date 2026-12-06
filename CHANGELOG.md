@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.3 (unreleased)
+
+- Alert and recovery lines report API contract changes, blocked mirrors, playback failures, fallback traffic, the daily fallback cap and repeated host benches. Daily provider promotions and demotions produce notices. Per-title warnings stay local to the logs.
+- Hourly playback stats and `/health/sources` count Miruro API outcomes and show endpoint templates with the most errors. Alert summaries contain no source URLs or tokens.
+- Direct fallbacks have a daily UTC traffic cap of 200 GiB, set with `FALLBACK_DAILY_CAP_BYTES` (`0` disables). When the cap is reached, a Direct entry whose own group failed returns its selection error. Working Direct groups, proxied-route plays and Direct plays opened without Stremio's proxy still work.
+
 ## 1.5.2 (2026-12-06)
 
 - Hourly playback summaries count selections, play paths (Direct, fallback after Direct sources failed, Direct opened without Stremio's proxy, proxied), relayed bytes, HLS failures, benches and stale reuse. High failure rates, fallback traffic and repeated benches raise WARN logs. Repeated selection failures also name the title and episode.

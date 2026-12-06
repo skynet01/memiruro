@@ -61,6 +61,10 @@ test('/health/sources reports provider health as JSON', async () => {
     assert.ok(Array.isArray(body.discovery.promoted));
     assert.ok(body.playback.window.selections);
     assert.ok(body.playback.lifetime.selections);
+    assert.equal(body.playback.window.api.decodeFailures, 0);
+    assert.ok(Array.isArray(body.playback.lifetime.api.topErrors));
+    assert.equal(body.playback.fallbackCap.limitBytes, 214748364800);
+    assert.equal(body.playback.fallbackCap.hit, false);
     assert.equal(body.persistence.enabled, false);
     assert.equal(body.persistence.lastLoad.outcome, 'disabled');
     assert.equal(body.persistence.lastLoadedAt, null);

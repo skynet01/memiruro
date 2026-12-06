@@ -27,8 +27,8 @@ if (!proxySecret) {
   }
 }
 
-const apiClient = new MiruroApiClient(config, logger);
 const playbackStats = new PlaybackStats({ logger });
+const apiClient = new MiruroApiClient(config, logger, { stats: playbackStats });
 // Provider and host health, saved to the shared Redis (own namespace) when
 // one is configured. Loaded and saved by server.js, never on a request path.
 const sourceHealth = new SourceHealth({

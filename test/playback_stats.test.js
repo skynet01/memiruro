@@ -61,7 +61,7 @@ for (const reason of ['failure rate', 'fallback bytes', 'host benches']) {
     for (let i = 0; i < 3; i++) stats.bench('host', 'cdn.example');
     stats.flush();
     assert.equal(logs.at(-1)[0], 'info');
-    if (reason === 'failure rate') stats.selection({ option: 'original', status: 504, ms: 1 });
+    if (reason === 'failure rate') for (let i = 0; i < 10; i++) stats.selection({ option: 'original', status: i < 2 ? 504 : 200, ms: 1 });
     if (reason === 'fallback bytes') stats.mediaBytes(101, true);
     if (reason === 'host benches') for (let i = 0; i < 4; i++) stats.bench('host', 'cdn.example');
     stats.flush();

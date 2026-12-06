@@ -63,12 +63,17 @@ test('an env-excluded provider is promoted after enough healthy samples and drop
   await healthy.discovery.runOnce();
   const second = await healthy.discovery.runOnce();
   assert.deepStrictEqual(second.promoted, ['kickassanime']);
+  assert.equal(healthy.lines.filter(([msg]) => msg.startsWith('NOTICE provider-change:')).length, 1);
+  assert.match(healthy.lines.find(([msg]) => msg.startsWith('NOTICE provider-change:'))[0], /kickassanime promoted/);
+  await healthy.discovery.runOnce();
+  assert.equal(healthy.lines.filter(([msg]) => msg.startsWith('NOTICE provider-change:')).length, 1);
   assert.deepStrictEqual(healthy.health.excludedFor(['kickassanime']), []);
 
   const failing = world({ deadHosts: ['kaa.cdn'] });
   failing.health.discovery.promoted = ['kickassanime'];
   const summary = await failing.discovery.runOnce();
   assert.deepStrictEqual(summary.demoted, ['kickassanime']);
+  assert.match(failing.lines.find(([msg]) => msg.startsWith('NOTICE provider-change:'))[0], /kickassanime demoted/);
   assert.deepStrictEqual(failing.health.snapshot().discovery.lastRun.changes.demoted, ['kickassanime']);
   assert.ok(failing.health.snapshot().discovery.lastRun.changes.benched.includes('kaa.cdn'));
   assert.ok(failing.health.snapshot().discovery.lastRun.at);

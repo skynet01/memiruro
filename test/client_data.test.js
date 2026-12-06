@@ -86,7 +86,7 @@ test('a failed /health round alone cools no mirror; a following burst succeeds',
   let up = false;
   const api = client(async (url) => {
     if (url.endsWith('/health') || !up) throw new Error('ENETUNREACH');
-    return response(200, { ok: 1 });
+    return response(200, { data: [] });
   });
   await api.probeMirrors();
   assert.strictEqual(api._rankedHealthy().length, 4, 'nothing cooled by /health alone');
@@ -98,7 +98,7 @@ test('a failed /health round alone cools no mirror; a following burst succeeds',
 test('/health failure cools a mirror only when real traffic also failed on it', async () => {
   const api = client(async (url) => {
     if (url.startsWith('https://www.miruro.tv')) throw new Error('ECONNRESET');
-    return response(200, { ok: 1 });
+    return response(200, { data: [] });
   });
   await api.request('v1/anime', { a: 1 }); // one strike on miruro.tv, served by .to
   await api.probeMirrors();
@@ -110,7 +110,7 @@ test('with every mirror cooling, a burst waits for the one recovery attempt', as
   let calls = 0;
   let release;
   const gate = new Promise(r => { release = r; });
-  const api = client(async () => { calls++; await gate; return response(200, { ok: 1 }); });
+  const api = client(async () => { calls++; await gate; return response(200, { data: [] }); });
   for (const mirror of config.api.mirrors) api.mirrorDownUntil.set(mirror, Date.now() + 60000);
   const burst = Array.from({ length: 5 }, (_, i) => api.request('v1/anime', { shelf: i }));
   await new Promise(r => setTimeout(r, 20));
@@ -132,11 +132,11 @@ test('a failed recovery fails the waiting burst without new attempts', async () 
 });
 
 test('an application error on recovery clears the cooldown of a reachable mirror', async () => {
-  const api = client(async (url) => (url.includes('/play') ? response(502, { detail: 'no sources' }) : response(200, { ok: 1 })));
+  const api = client(async (url) => (url.includes('/play') ? response(502, { detail: 'no sources' }) : response(200, { data: [] })));
   for (const mirror of config.api.mirrors) api.mirrorDownUntil.set(mirror, Date.now() + 60000);
   await assert.rejects(api.request('v1/anime/x/episodes/1/play'), e => e.status === 502);
   assert.strictEqual(api._rankedHealthy().length, 1, 'the mirror that answered is back');
-  assert.deepStrictEqual(await api.request('v1/anime', { a: 1 }), { ok: 1 });
+  assert.deepStrictEqual(await api.request('v1/anime', { a: 1 }), { data: [] });
 });
 
 // ---------------------------------------------------------------------------
