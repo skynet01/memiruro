@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.5 (2026-12-06)
+
+- After logging in or out behind a proxy that strips the install prefix, Configure now redirects to the right address. Before, the prefix appeared twice and the page didn't load.
+
 ## 1.5.4 (2026-12-06)
 
 - Configure has an in-page login with password-manager support when `CONFIGURE_PASSWORD` is set. Sessions last 30 days, logout clears the cookie, and changing the password ends existing sessions. Login attempts are limited to five per client IP every 15 minutes. Manifest, playback and other addon resources stay public unless `ADDON_PASSWORD` is set.

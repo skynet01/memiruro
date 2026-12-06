@@ -118,17 +118,20 @@ test('form login accepts a configured username and rejects either wrong credenti
 test('prefixed login, logout, cookie scope and redirects survive both stripped and mounted prefixes', async t => {
   for (const stripped of [false, true]) {
     const request = await serve(t, { prefix: PREFIX, stripped });
+    // Behind a prefix-stripping proxy, redirects are absolute so the proxy
+    // can't add the prefix a second time.
+    const origin = stripped ? 'https://addon.example' : '';
     assert.match(await (await request('/configure')).text(), /action="\/miruro\/token\/configure\/login"/);
     const response = await login(request, undefined, { 'X-Forwarded-Proto': 'https' });
     assert.equal(response.status, 303);
-    assert.equal(response.headers.get('location'), PREFIX + '/configure');
+    assert.equal(response.headers.get('location'), origin + PREFIX + '/configure');
     assert.match(response.headers.get('set-cookie'), /Path=\/miruro\/token\//);
     assert.match(response.headers.get('set-cookie'), /; Secure/);
     const page = await request('/configure', { headers: { Cookie: cookieOf(response) } });
     assert.match(await page.text(), /href="\/miruro\/token\/configure\/logout"/);
     const logout = await request('/configure/logout', { headers: { Cookie: cookieOf(response), 'X-Forwarded-Proto': 'https' } });
     assert.equal(logout.status, 303);
-    assert.equal(logout.headers.get('location'), PREFIX + '/configure');
+    assert.equal(logout.headers.get('location'), origin + PREFIX + '/configure');
     assert.match(logout.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/);
     assert.match(logout.headers.get('set-cookie'), /Path=\/miruro\/token\//);
   }
@@ -140,10 +143,10 @@ test('logging in preserves an existing install configuration without allowing ex
   const html = await (await request(configure)).text();
   assert.match(html, /name="returnTo" value="\/%7B%22audio%22%3A%22dub%22%7D\/configure"/);
   const response = await request('/configure/login', { method: 'POST', body: new URLSearchParams({ username: 'miruro', password: 'page-password', returnTo: configure }) });
-  assert.equal(response.headers.get('location'), PREFIX + configure);
+  assert.equal(response.headers.get('location'), 'https://addon.example' + PREFIX + configure);
   for (const returnTo of ['//evil.example/configure', '/\\evil.example/configure', 'https://evil.example/configure']) {
     const response = await login(request, { username: 'miruro', password: 'page-password', returnTo });
-    assert.equal(response.headers.get('location'), PREFIX + '/configure');
+    assert.equal(response.headers.get('location'), 'https://addon.example' + PREFIX + '/configure');
   }
 });
 
