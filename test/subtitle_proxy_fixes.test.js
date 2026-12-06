@@ -32,3 +32,74 @@ test('last subtitle window includes late cues and preserves timestamp maps and 6
   });
 });
 
+const ass = '; provider comment\n[script info]\nTitle: test\n[events]\n' +
+  'Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Hello 日本語\n';
+
+for (const encoding of ['utf8', 'utf16le', 'utf16be']) {
+  test(`subtitle detection handles commented lowercase ASS in ${encoding}`, async () => {
+    const proxy = makeProxy();
+    let data = Buffer.from(ass, encoding === 'utf8' ? 'utf8' : 'utf16le');
+    if (encoding === 'utf16le') data = Buffer.concat([Buffer.from([0xff, 0xfe]), data]);
+    if (encoding === 'utf16be') data = Buffer.concat([Buffer.from([0xfe, 0xff]), data.swap16()]);
+    proxy.fetchUpstream = async () => ({ res: new Response(new ReadableStream({
+      start(controller) {
+        // Exercise a split BOM and split UTF-16 code units.
+        controller.enqueue(data.subarray(0, 1));
+        controller.enqueue(data.subarray(1, 8));
+        controller.enqueue(data.subarray(8));
+        controller.close();
+      }
+    })) });
+    const entry = await proxy._subtitleText({ url: 'https://cdn.example/sub.jpeg', headers: {} });
+    assert.equal(entry.isAss, true);
+    assert.match(entry.vtt, /Hello 日本語/);
+    assert.match(entry.vtt, /00:00:01\.000 --> 00:00:03\.000/);
+  });
+}
+
+test('subtitle HTML errors and non-subtitle bodies are rejected and never memoized', async () => {
+  for (const body of ['<!doctype html><html>Expired</html>', '{"error":"expired"}']) {
+    const proxy = makeProxy();
+    let calls = 0;
+    proxy.fetchUpstream = async () => ({ res: new Response(++calls === 1 ? body : ass) });
+    const target = { url: 'https://cdn.example/sub.jpeg', headers: {} };
+    await assert.rejects(proxy._subtitleText(target), error => error.status === 502);
+    assert.match((await proxy._subtitleText(target)).vtt, /Hello/);
+    assert.equal(calls, 2);
+  }
+});
+
+test('ASS hints survive the subtitle playlist and window tokens', async () => {
+  const proxy = makeProxy();
+  await serve(proxy, async base => {
+    const url = proxy.subtitlePlaylistUrl('https://cdn.example/sub.jpeg', {}, { base, ass: true, durationSeconds: 60 });
+    const playlist = await (await fetch(url)).text();
+    const window = playlist.split('\n').find(line => line.startsWith('http'));
+    assert.equal(proxy.verify(tokenOf(window)).ass, true);
+  });
+});
+
+test('unwindowed SRT responses use converted WebVTT timing', async () => {
+  const proxy = makeProxy();
+  proxy.fetchUpstream = async () => ({ res: new Response('1\n0:00:01,000 --> 0:00:02,000\nHello\n') });
+  await serve(proxy, async base => {
+    const url = proxy.proxyUrl('https://cdn.example/sub.srt', {}, undefined, 'subtitle', base);
+    const response = await fetch(url);
+    assert.match(response.headers.get('content-type'), /text\/vtt/);
+    assert.match(await response.text(), /^WEBVTT\n\n00:00:01\.000 --> 00:00:02\.000/);
+  });
+});
+
+test('subtitle byte limit cancels oversized bodies without memoizing them', async () => {
+  const proxy = makeProxy();
+  let cancelled = false;
+  proxy.fetchUpstream = async () => ({ res: new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(Buffer.alloc(1024 * 1024, 120)); },
+    cancel() { cancelled = true; }
+  })) });
+  await assert.rejects(proxy._subtitleText({ url: 'https://cdn.example/large.vtt', headers: {} }), /too large/);
+  assert.equal(cancelled, true);
+  assert.equal(proxy.subtitleMemo.bytes, 0);
+  assert.equal(proxy.subtitleDownloads.size, 0);
+});
+
