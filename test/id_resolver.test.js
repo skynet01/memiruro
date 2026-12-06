@@ -124,3 +124,56 @@ test('a single candidate tagged as season 2 is not used for S01', async () => {
   assert.strictEqual(await resolver.resolve('series', 'tt12:1:1'), null);
   assert.deepStrictEqual(await resolver.resolve('series', 'tt12:2:1'), { id: 's2only', episode: 1 });
 });
+
+test('without season tags, S2E5 is not mapped to absolute episode 5', async () => {
+  const { resolver } = setup({
+    cinemeta: { name: 'Long', genres: ['Animation'], country: 'Japan' },
+    search: [{ id: 'long', format: 'TV', season_year: 2000, external_ids: { imdb: ['tt13'] } }],
+    episodes: { long: [1, 2, 3, 4, 5, 6].map(n => ({ episode_number: n, aired_season_number: null, absolute_number: n })) }
+  });
+  assert.strictEqual(await resolver.resolve('series', 'tt13:2:5'), null);
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt13:1:5'), { id: 'long', episode: 5 });
+});
+
+test('a later cour without absolute numbers sorts after the numbered one', async () => {
+  const { resolver } = setup({
+    cinemeta: { name: 'Cours', genres: ['Animation'], country: 'Japan' },
+    search: [
+      { id: 'a', format: 'TV', season_year: 2020, external_ids: { imdb: ['tt14'] } },
+      { id: 'b', format: 'TV', season_year: 2020, external_ids: { imdb: ['tt14'] } }
+    ],
+    episodes: {
+      a: [1, 2].map(n => ({ episode_number: n, aired_season_number: 1, absolute_number: n })),
+      b: [1, 2].map(n => ({ episode_number: n, aired_season_number: 1, absolute_number: null }))
+    }
+  });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt14:1:1'), { id: 'a', episode: 1 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt14:1:3'), { id: 'b', episode: 1 });
+});
+
+test('stream lookups run on the high lane and fetch candidate lists in parallel', async () => {
+  const { resolver } = setup({
+    cinemeta: { name: '  Frieren   Beyond ', genres: ['Animation'], country: 'Japan' },
+    lookup: [{ id: 'f', external_ids: { anilist: ['1'] } }]
+  });
+  const seen = [];
+  let inFlight = 0;
+  let peak = 0;
+  resolver.api.lookupByExternalId = async (kind, id, opts) => { seen.push(['lookup', opts?.priority]); return [{ id: 'f' }]; };
+  resolver.api.listAnimePage = async (filters, page, opts) => {
+    seen.push(['search', opts?.priority, filters.q]);
+    return { data: ['x', 'y', 'z'].map((id, i) => ({ id, format: 'TV', season_year: i, status: 'FINISHED', external_ids: { imdb: ['tt15'] } })) };
+  };
+  resolver.api.listEpisodes = async (id, opts) => {
+    seen.push(['episodes', opts?.priority, opts?.status]);
+    inFlight++; peak = Math.max(peak, inFlight);
+    await new Promise(r => setTimeout(r, 10));
+    inFlight--;
+    return [{ episode_number: 1, aired_season_number: 1, absolute_number: { x: 1, y: 2, z: 3 }[id] }];
+  };
+  assert.deepStrictEqual(await resolver.resolve('series', 'anilist:1:2', { priority: 'high' }), { id: 'f', episode: 2 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt15:1:2', { priority: 'high' }), { id: 'y', episode: 1 });
+  assert.deepStrictEqual(seen.slice(0, 2), [['lookup', 'high'], ['search', 'high', 'frieren beyond']]);
+  assert.ok(seen.slice(2).every(([kind, lane, status]) => kind === 'episodes' && lane === 'high' && status === 'FINISHED'));
+  assert.strictEqual(peak, 3, 'episode lists fetched together');
+});
