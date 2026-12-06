@@ -45,7 +45,7 @@ process.on('unhandledRejection', (reason) => {
 function redactPath(p) {
   return String(p)
     .replace(/^\/(%7[bB]|\{)[^/]*/, '/<config>')
-    .replace(/^\/(hls|play)\/[^/]+/, '/$1/<token>');
+    .replace(/^\/(hls|play)\/[^/]+/i, '/$1/<token>');
 }
 
 function requestLogger(req, res, next) {

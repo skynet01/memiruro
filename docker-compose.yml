@@ -9,6 +9,7 @@ services:
       - PUBLIC_URL=${PUBLIC_URL:-http://127.0.0.1:61328}
       - HLS_PROXY_SECRET=${HLS_PROXY_SECRET:?set HLS_PROXY_SECRET}
       - STREAM_PUBLIC_URL=${STREAM_PUBLIC_URL:-}
+      - ADDON_PASSWORD=${ADDON_PASSWORD:-}
       - LOG_LEVEL=info
       - CACHE_REDIS_URL=redis://redis:6379
     depends_on:
