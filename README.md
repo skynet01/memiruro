@@ -117,6 +117,7 @@ To keep video off a CDN like Cloudflare, add a DNS-only hostname that reaches th
 | `ADDON_PASSWORD` | none | Locks the configure page and every Stremio route. Unlocking puts an access key derived from the password into the install URL; changing the password revokes existing installs. Unlock attempts are rate-limited. Set `HLS_PROXY_SECRET` too, or keys change on restart |
 | `CONFIGURE_USERNAME` | `miruro` | Username for the Configure login |
 | `CONFIGURE_PASSWORD` | none | Requires a session for the landing page, Configure and its APIs. Independent of `ADDON_PASSWORD` |
+| `INTERNAL_URL` | none | Docker-network address shown on Configure as a second manifest URL, for example `http://miruro-addon:61328` for Trellis |
 | `EXCLUDED_PROVIDERS` | `kickassanime` | Comma-separated providers to skip |
 | `MIRURO_MIRRORS` | the four official mirrors | Comma-separated base URLs |
 | `MIRURO_MAX_CONCURRENT` | `2` | Upstream requests in flight |

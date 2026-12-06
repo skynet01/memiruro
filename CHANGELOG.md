@@ -1,8 +1,9 @@
 # Changelog
 
-## 1.5.4 (unreleased)
+## 1.5.4 (2026-12-06)
 
 - Configure has an in-page login with password-manager support when `CONFIGURE_PASSWORD` is set. Sessions last 30 days, logout clears the cookie, and changing the password ends existing sessions. Login attempts are limited to five per client IP every 15 minutes. Manifest, playback and other addon resources stay public unless `ADDON_PASSWORD` is set.
+- With `INTERNAL_URL` set (for example `http://miruro-addon:61328`), Configure also shows the manifest URL for Trellis and other containers on the Docker network, with its own copy button.
 
 ## 1.5.3 (2026-12-06)
 

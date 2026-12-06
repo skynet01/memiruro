@@ -135,7 +135,8 @@ function createApp() {
   const pageOptions = {
     locked: access.enabled,
     catalogs: constants.CATALOGS,
-    routes: { server: !!config.server.streamUrl, defaultRoute: config.streams.defaultRoute }
+    routes: { server: !!config.server.streamUrl, defaultRoute: config.streams.defaultRoute },
+    internalUrl: config.server.internalUrl
   };
   const configureAccess = createConfigureAccess({
     ...config.configure,

@@ -115,3 +115,14 @@ test('edited subtitle languages update the install link and the preview request'
   els.sublangs.events.input();
   assert.match(decodeURIComponent(els.url.textContent), /"sublangs":"all"/);
 });
+
+test('configure page offers a Trellis URL only when INTERNAL_URL is configured', () => {
+  const landingHtml = require('../lib/templates/landing_template');
+  const manifest = { name: 'Miruro', version: '1', description: 'd', catalogs: [] };
+  const withInternal = landingHtml(manifest, { internalUrl: 'http://miruro-addon:61328' });
+  assert.match(withInternal, /id="copyInternal"/);
+  assert.match(withInternal, /var internalBase = "http:\/\/miruro-addon:61328";/);
+  const without = landingHtml(manifest, {});
+  assert.doesNotMatch(without, /id="copyInternal"/);
+  assert.match(without, /var internalBase = "";/);
+});
