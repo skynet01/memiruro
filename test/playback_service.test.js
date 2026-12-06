@@ -393,6 +393,37 @@ test('telemetry counts a Direct play whose own group fails as a fallback', async
   const text = await svc.resolve(direct, { absolute: true });
   assert.equal(svc.proxy.verify(firstToken(text)).fallback, true);
   assert.deepEqual(svc.stats.snapshot().window.paths, { direct: 0, fallback: 1, directNoProxy: 0, proxied: 0 });
+  assert.equal(svc.stats.snapshot().fallbackCap.bytes, Buffer.byteLength(text));
+});
+
+test('a HEAD fallback playlist does not consume the daily byte budget', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const svc = service(cdn().fetch);
+  svc.stats = new Stats();
+  await svc.resolve({ a: 'x', e: 1, t: 'dub', d: 1, r: 'https://no-such-group.example/' }, { absolute: true, head: true });
+  assert.equal(svc.stats.snapshot().fallbackCap.bytes, 0);
+});
+
+test('daily cap rejects Direct group failures, preserves their error, and leaves other routes working until UTC reset', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  let now = Date.parse('2026-12-05T23:59:59Z');
+  const svc = service(cdn().fetch);
+  svc.stats = new Stats({ now: () => now, fallbackDailyCapBytes: 10 });
+  svc.stats.mediaBytes(10, true);
+  const payload = { a: 'x', e: 1, t: 'dub' };
+  const direct = { ...payload, d: 1, r: 'https://no-such-group.example/' };
+  let original;
+  try { await svc._select(direct); } catch (err) { original = err; }
+  assert.ok(original);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(svc.resolve(direct, { absolute: true }), err => err.status === original.status && err.message === original.message);
+  }
+  assert.match(await svc.resolve(payload), /#EXTM3U/);
+  assert.match(await svc.resolve(direct), /#EXTM3U/);
+  assert.match(await svc.resolve({ ...direct, r: 'https://r/' }, { absolute: true }), /#EXTM3U/);
+  now += 1000;
+  const fallback = await svc.resolve(direct, { absolute: true });
+  assert.equal(svc.proxy.verify(firstToken(fallback)).fallback, true);
 });
 
 test('telemetry counts final selection errors and stale playback copies', async () => {

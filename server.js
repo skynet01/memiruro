@@ -88,7 +88,7 @@ function playRoute({ hlsProxy, playbackService }) {
         // FFmpeg 7.1+ (libavformat 61.7+) refuses the sources' .jpg segment
         // names; such players get the proxied playlist, which names them .ts.
         !strictFfmpeg(req.get('user-agent'));
-      const playlist = await playbackService.resolve(payload, { base: hlsProxy.baseForHost(req.get('host')), absolute });
+      const playlist = await playbackService.resolve(payload, { base: hlsProxy.baseForHost(req.get('host')), absolute, head: req.method === 'HEAD' });
       res.status(200).type('application/vnd.apple.mpegurl').end(playlist);
     } catch (err) {
       const status = Number.isInteger(err.status) ? err.status : 502;

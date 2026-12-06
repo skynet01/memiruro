@@ -55,9 +55,9 @@ test('listAnimePage walks cursors and always sends limit=15', async () => {
 
 test('request retries 503 then succeeds, but not 400', async () => {
   let calls = 0;
-  const flaky = async () => (++calls === 1 ? response(503, { detail: 'busy' }) : response(200, { ok: true }));
+  const flaky = async () => (++calls === 1 ? response(503, { detail: 'busy' }) : response(200, { data: [] }));
   const client = new MiruroApiClient(config, logger, { fetch: flaky, cacheWrap: noCache, sleep: async () => {} });
-  assert.deepStrictEqual(await client.request('v1/anime', { limit: 15 }), { ok: true });
+  assert.deepStrictEqual(await client.request('v1/anime', { limit: 15 }), { data: [] });
   assert.strictEqual(calls, 2);
 
   let badCalls = 0;
@@ -136,13 +136,13 @@ test('one hanging endpoint tries at most two mirrors and never cools them down',
   const fetch = async (url) => {
     hits.push(new URL(url).origin);
     if (url.includes('/episodes/1/play')) throw new Error('HTTP/2 timeout after 10000ms');
-    return response(200, { ok: 1 });
+    return response(200, { data: [] });
   };
   const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
   await assert.rejects(client.request('v1/anime/x/episodes/1/play'), /timeout/);
   assert.strictEqual(hits.length, 2, 'two mirrors, not four');
   assert.strictEqual(client._rankedHealthy().length, 4, 'no mirror cooled by one bad endpoint');
-  assert.deepStrictEqual(await client.request('v1/anime', { a: 1 }), { ok: 1 }, 'other requests unaffected');
+  assert.deepStrictEqual(await client.request('v1/anime', { a: 1 }), { data: [] }, 'other requests unaffected');
 });
 
 test('repeated failures across requests cool a mirror; all cooling -> one recovery probe', async () => {
@@ -247,17 +247,17 @@ test('a failed health-probe round does not lock out recovery', async () => {
   let up = false;
   const fetch = async (url) => {
     if (!up) throw new Error('ENETUNREACH');
-    return url.endsWith('/health') ? { status: 200, headers: {}, body: Buffer.from('{}') } : response(200, { ok: 1 });
+    return url.endsWith('/health') ? { status: 200, headers: {}, body: Buffer.from('{}') } : response(200, { data: [] });
   };
   const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
   await client.probeMirrors();
   assert.strictEqual(client.recoveryInFlight, false, 'probing must not claim the recovery lease');
   up = true;
-  assert.deepStrictEqual(await client.request('v1/anime', { a: 9 }), { ok: 1 }, 'first real request recovers');
+  assert.deepStrictEqual(await client.request('v1/anime', { a: 9 }), { data: [] }, 'first real request recovers');
 });
 
 test('a failed /health does not cool down a mirror that is serving real traffic', async () => {
-  const fetch = async (url) => (url.endsWith('/health') ? (() => { throw new Error('challenge'); })() : response(200, { ok: 1 }));
+  const fetch = async (url) => (url.endsWith('/health') ? (() => { throw new Error('challenge'); })() : response(200, { data: [] }));
   const client = new MiruroApiClient(config, logger, { fetch, cacheWrap: noCache, sleep: async () => {} });
   await client.request('v1/anime', { a: 1 });
   await client.probeMirrors();

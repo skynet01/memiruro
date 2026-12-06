@@ -124,11 +124,37 @@ To keep video off a CDN like Cloudflare, add a DNS-only hostname that reaches th
 
 ## Monitoring
 
-Read `docker compose logs miruro-addon` for the hourly `Playback stats` JSON line. Each line reports and resets the current window. `PLAYBACK_STATS_INTERVAL_MS` sets the interval (default `3600000`); `0` disables logs, and the timer stays off in tests.
+Read `docker logs miruro-addon` for alert transitions and the hourly `Playback stats` JSON line. `PLAYBACK_STATS_INTERVAL_MS` sets the summary window (default `3600000`); `0` disables summary logs and window evaluation. Timers stay off in tests. Keep `LOG_LEVEL=info` so recovery and notice lines reach the watcher.
 
-Summaries use WARN above 10% selection failures, above `PLAYBACK_STATS_FALLBACK_WARN_BYTES` (default 5 GiB, `5368709120`), or after more than three new benches for one host. Three failed selections for one title and episode in ten minutes also warn, at most once per ten minutes.
+The watcher contract is stable. Each event has one message line, including its human summary:
 
-`/health/sources` adds `playback.window` and `playback.lifetime`: selections, paths (`direct`; `fallback` when a Direct entry's own sources failed; `directNoProxy` when a Direct entry was opened without Stremio's proxy, such as in a browser; `proxied`), relayed bytes, HLS failures, benches, stale reuse and approximate p50/p95 selection times. Prewarms do not count as plays. `persistence` shows Redis attempt outcomes and last successful load/save times. `discovery.lastRun` has the time, title IDs and state changes. No stream URLs, tokens or install keys appear. Pass the two environment variables to the addon container when using shared Compose.
+```text
+[timestamp] [WARN] ALERT <kind>: <one-line human summary>
+[timestamp] [INFO] RECOVERED <kind>: <one-line summary>
+[timestamp] [INFO] NOTICE <kind>: <summary>
+```
+
+Parse complete logger lines with this regex (no slash delimiters):
+
+```regex
+^\[[^\]]+\] \[(WARN|INFO)\] (ALERT|RECOVERED|NOTICE) ([a-z-]+): (.+)$
+```
+
+The message contains the summary itself, with no URLs, tokens, signed paths or install keys. Structured metadata may follow the message. Each problem kind has its own in-memory state: one WARN `ALERT` on entry, one INFO `RECOVERED` on clearing. Active problems do not repeat; the host watcher handles reminders. State and counters reset on restart.
+
+- `api-contract`: decode failures, HTTP 400 on a supported query shape, or a decoded success missing required fields. Fires after three events in ten minutes across two endpoint templates, or five events on one. Clears after 30 minutes without another event and at least five successful decoded calls since the last event.
+- `api-blocked`: every mirror cooling or blocked for more than five minutes, or more than half of API wire calls failing with at least 20 calls in ten minutes. Clears on a successful decoded API call. Retries and mirror attempts count as separate calls; cache hits, local queue rejections and `/health` probes do not count.
+- `playback-failures`: an hourly window with more than 10% failed selections and at least ten plays, or at least three distinct titles reaching the per-title warning. Clears on the first window below both thresholds. The existing warning for three failures of one title and episode in ten minutes stays a plain WARN, limited to once per ten minutes.
+- `fallback-traffic`: Direct fallback bytes exceed `PLAYBACK_STATS_FALLBACK_WARN_BYTES` in a window (default 5 GiB, `5368709120`). Clears after the first window at or below the threshold.
+- `fallback-cap`: Direct fallback bytes reach `FALLBACK_DAILY_CAP_BYTES` in a UTC calendar day (default 200 GiB, `214748364800`; `0` disables). Clears at UTC day rollover.
+- `host-benched`: one host receives more than three new benches within a rolling hour. Clears when no tracked host exceeds that threshold.
+- `provider-change`: an INFO `NOTICE` when daily discovery promotes or demotes a provider. The summary names the provider and direction; unchanged providers produce no notice.
+
+The daily cap blocks new proxied fallbacks after a Direct entry's own group fails and returns the group's selection error. Working Direct groups, proxied-route plays and Direct entries opened without Stremio's proxy (`directNoProxy`) still work. Existing fallback playlists and transfers continue, so bytes can exceed the cap. Fallback bytes include root and child playlists, subtitles and relayed media response bodies. UTC rollover is checked on traffic, status reads and a 30-second health timer, even with summary logs disabled.
+
+`/health/sources` has `playback.window` and `playback.lifetime`: selections, paths (`direct`, `fallback`, `directNoProxy`, `proxied`), relayed bytes, HLS failures, benches, stale reuse and approximate p50/p95 selection times. Their `api` objects report `ok`, `decodeFailures`, `http400`, `blocked` (403 or challenge), `other4xx`, `http5xx`, `timeouts`, `malformedEnvelopes` and `networkErrors`. `api.topErrors` lists the ten endpoints with the most errors, using templates such as `/api/v1/anime/:id/episodes/:episode/play`. The hourly `Playback stats` line includes the same API counters. `playback.fallbackCap` reports the UTC `day`, `bytes`, `limitBytes` and `hit` state.
+
+Prewarms do not count as plays. `persistence` shows Redis attempt outcomes and last successful load/save times. `discovery.lastRun` has the time, title IDs and state changes. No source URLs, tokens or install keys appear in monitoring counters or alert summaries. Named host/provider and title tracking is capped at 500 entries; counter summaries show the top ten. Pass all three monitoring environment variables to the addon container when using shared Compose.
 
 ## Tests
 
