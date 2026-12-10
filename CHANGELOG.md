@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1 (2026-12-10)
+
+- Details for a show-wide IMDb, TVDB or TMDB id now list every episode across the Miruro entries the show spans, numbered by season the way players number it. Each episode points at the entry that holds it. Baki-Dou lists all 25 episodes instead of 13, and Frieren and Jujutsu Kaisen list their later seasons. The combined list is only used when Miruro's episode numbers run without gaps; otherwise the single-entry list stays.
+
 ## 1.6.0 (2026-12-10)
 
 - Streams, metadata and subtitles accept IMDb, TMDB, TVDB, AniDB, Kitsu, MAL and AniList IDs. A daily index combines Fribb anime-lists with Miruro's own links, so indexed titles resolve without Cinemeta. Split releases join through shared TVDB or TMDB IDs, including Baki-Dou Part 2.
