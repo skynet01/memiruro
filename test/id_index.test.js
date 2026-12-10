@@ -181,3 +181,50 @@ test('an empty Redis after a healthy-connection wipe forces a full Fribb downloa
   assert.equal(received, null);
   assert.ok(await redis.hLen('miruro:idx:fribb') > 0);
 });
+
+test('startup restores the compressed Fribb backup even when the daily download returns 304', async () => {
+  const { redis } = require('./fixtures/index_redis')();
+  const warm = await setup({ getRedisClient: async () => redis });
+  await warm.refreshFribb([{ ...fribb[0], anidb_id: 18579 }], 'fixture');
+  await warm.runOnce();
+  const cold = new IdIndex({ logger, getRedisClient: async () => redis, download: async () => ({ unchanged: true }) });
+  await cold.load(); await cold.runOnce();
+  assert.ok(cold.fribbBackup, 'startup keeps the Redis Fribb projection in a compressed backup');
+  await cold.lookup('anidb', '18579');
+  await cold.lookup('mal', '58573');
+  redis.hGet = async () => { throw Error('Redis outage'); };
+  cold.ingest([{ id: 'only-anilist', external_ids: { anilist: ['176509'] } }]);
+  await cold.flush();
+  assert.ok((await cold.lookup('tvdb', '467753')).some(row => row.id === 'only-anilist'));
+  assert.ok((await cold.lookup('tmdb_tv', '300054')).some(row => row.id === 'only-anilist'));
+  assert.ok((await cold.lookup('imdb', 'tt38201910')).some(row => row.id === 'only-anilist'));
+  assert.ok((await cold.lookup('anidb', '18579')).some(row => row.id === 'only-anilist'));
+  cold.stop();
+});
+
+test('a failed startup backup read leaves healthy Redis lookups available and retries on 304', async () => {
+  const {redis}=require('./fixtures/index_redis')();
+  const warm=await setup({getRedisClient:async()=>redis});await warm.runOnce();
+  const all=redis.hGetAll;let once=true;
+  redis.hGetAll=async key=>{if(key==='miruro:idx:fribb'&&once){once=false;throw Error('backup read failed');}return all(key)};
+  const cold=new IdIndex({logger,getRedisClient:async()=>redis,download:async()=>({unchanged:true})});
+  await cold.load();
+  assert.ok(cold.redis);
+  assert.equal((await cold.lookup('imdb','tt38201910'))[0]?.id,'p1');
+  await cold.runOnce();assert.ok(cold.fribbBackup);
+  cold.stop();
+});
+
+test('unchanged Redis ingestion needs one stored-record read and preserves inferred aliases', async () => {
+  const {redis}=require('./fixtures/index_redis')();const index=await setup({getRedisClient:async()=>redis});
+  let reads=0;const get=redis.hGet;redis.hGet=async(...args)=>{reads++;return get(...args)};
+  index.ingest([rows[0]]);await index.flush();
+  assert.equal(reads,1,'unchanged rows must not re-read Fribb and index buckets');
+  assert.equal((await index.lookup('mal','58573'))[0].id,'p1');
+});
+test('a TVDB lookup does not repeat its own sibling join', async () => {
+  const {redis}=require('./fixtures/index_redis')();const index=await setup({getRedisClient:async()=>redis});
+  let same=0;const get=redis.hGet;redis.hGet=async(...args)=>{if(args[0]==='miruro:idx:tvdb'&&args[1]==='467753')same++;return get(...args)};
+  assert.ok((await index.lookup('tvdb','467753')).some(r=>r.id==='p2'));
+  assert.equal(same,1);
+});

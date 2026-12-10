@@ -71,6 +71,7 @@ test('metadata selects series entries and a partial first cour never shifts S1 c
     { id: 'p2', format: 'TV', external_ids: { imdb: ['tt5'] } }
   ], [{ anilist_id: 1 }], { p2: eps(12, 1, 13) });
   assert.deepEqual(await resolver.resolve('series', 'tt5'), { id: 'p2', episode: 1 });
+  resolver.fetchJson = async () => null;
   assert.equal(await resolver.resolve('series', 'tt5:1:3'), null);
 });
 test('an anime local id with S2 coordinates fails closed before the index loads', async () => {
@@ -99,4 +100,92 @@ test('cold series metadata uses Cinemeta series and earliest indexed season', as
     { id:'s1', format:'TV',season_year:2023,external_ids:{imdb:['tt555']} }
   ], [{anilist_id:1}], {});
   assert.deepEqual(await indexed.resolve('series','tt555'), {id:'s1',episode:1});
+});
+
+test('entry-specific unsuffixed Jujutsu Kaisen and Re:Zero IDs retain their own season', async () => {
+  const { resolver } = await setup([
+    { id: 'jjk-s1', format: 'TV', season_year: 2020, external_ids: { anilist: ['113415'], imdb: ['tt12343534'], tvdb: ['377543'] } },
+    { id: 'jjk-s2', format: 'TV', season_year: 2023, external_ids: { anilist: ['145064'], mal: ['51009'], kitsu: ['45857'], anidb: ['17196'], imdb: ['tt12343534'], tvdb: ['377543'] } },
+    { id: 'rezero-s1', format: 'TV', season_year: 2016, external_ids: { anilist: ['21355'], imdb: ['tt5607616'], tvdb: ['305089'] } },
+    { id: 'rezero-s2-p2', format: 'TV', season_year: 2021, external_ids: { anilist: ['119661'], imdb: ['tt5607616'], tvdb: ['305089'] } }
+  ], [{ anilist_id: 145064 }, { anilist_id: 119661 }], {});
+  for (const prefix of ['anilist:145064', 'mal:51009', 'kitsu:45857', 'anidb:17196']) {
+    assert.deepEqual(await resolver.resolve('series', prefix), { id: 'jjk-s2', episode: 1 });
+    assert.deepEqual(await resolver.resolve('series', prefix + ':3'), { id: 'jjk-s2', episode: 3 });
+  }
+  assert.deepEqual(await resolver.resolve('series', 'anilist:119661'), { id: 'rezero-s2-p2', episode: 1 });
+  assert.deepEqual(await resolver.resolve('series', 'anilist:119661:3'), { id: 'rezero-s2-p2', episode: 3 });
+});
+
+test('partial Mushoku Tensei S2 never shifts part 2 onto E1; complete coverage maps both cours', async () => {
+  const p1 = { id: 'bDyPmqJlJ0w-Be7e3N7vNa8BGr8NYv1y', format: 'TV', external_ids: { anilist: ['146065'], tvdb: ['371310'] } };
+  const p2 = { id: 'yp63PjuERFSqjc7ee-fZjfUljJUO5A3F', format: 'TV', external_ids: { anilist: ['166873'], imdb: ['tt13293588'], tvdb: ['371310'] } };
+  const fribb = [
+    { anilist_id: 146065, tvdb_id: 371310, imdb_id: ['tt13293588'], season: { tvdb: 2 } },
+    { anilist_id: 166873, tvdb_id: 371310, imdb_id: ['tt13293588'], season: { tvdb: 2 }, episode_offset: { tvdb: 12 } }
+  ];
+  const { index, resolver } = await setup([p2], fribb, { [p1.id]: eps(12, 2, 25), [p2.id]: eps(12, 2, 37) });
+  let cinemeta = 0;
+  resolver.fetchJson = async () => { cinemeta++; return { meta: { name: 'Mushoku Tensei', genres: ['Animation'], country: 'Japan' } }; };
+  resolver.api.listAnimePage = async () => ({ data: [p1, p2] });
+  assert.equal(await resolver.resolve('series', 'tvdb:371310:2:1'), null);
+  assert.deepEqual(await resolver.resolve('series', 'tt13293588:2:1'), { id: p1.id, episode: 1 });
+  assert.equal(cinemeta, 1, 'incomplete IMDb coverage uses the previous path');
+  assert.deepEqual(await resolver.resolve('series', 'tvdb:371310:2:13'), { id: p2.id, episode: 1 });
+  resolver.api.listAnimePage = async () => ({ data: [p2] });
+  assert.equal(await resolver.resolve('series', 'tt13293588:2:1'), null, 'an incomplete fallback must also fail closed');
+  index.ingest([p1]); await index.flush();
+  resolver.fetchJson = () => { throw Error('complete index should not call Cinemeta'); };
+  for (const prefix of ['tt13293588', 'tvdb:371310']) {
+    assert.deepEqual(await resolver.resolve('series', prefix + ':2:1'), { id: p1.id, episode: 1 });
+    assert.deepEqual(await resolver.resolve('series', prefix + ':2:13'), { id: p2.id, episode: 1 });
+  }
+});
+test('an unanchored S2-only absolute range fails closed instead of guessing its season start', async () => {
+  const { resolver } = await setup([{ id: 'p2', format: 'TV', external_ids: { tvdb: ['371310'] } }],
+    [{anilist_id:1}], {p2:eps(12,2,37)});
+  assert.equal(await resolver.resolve('series','tvdb:371310:2:1'),null);
+});
+test('sixteen Yamishibai seasons resolve with bounded episode-list concurrency and no truncation', async () => {
+  const rows = Array.from({length:16},(_,n)=>({id:`y${n+1}`,format:'TV',external_ids:{imdb:['tt3111906']}}));
+  const episodes = Object.fromEntries(rows.map((row,n)=>[row.id,eps(13,n+1,n*13)]));
+  const {resolver} = await setup(rows,[{anilist_id:1}],episodes);
+  let active=0,peak=0;
+  resolver.api.listEpisodes=async id=>{ active++;peak=Math.max(active,peak);await new Promise(r=>setImmediate(r));active--;return episodes[id]; };
+  assert.deepEqual(await resolver.resolve('series','tt3111906:1:1'),{id:'y1',episode:1});
+  assert.deepEqual(await resolver.resolve('series','tt3111906:16:13'),{id:'y16',episode:13});
+  assert.ok(peak<=4 && peak>1);
+});
+
+test('indexed S1 retains existing aired-season ordering when absolute numbers are missing', async () => {
+  const {resolver}=await setup([{id:'s1',format:'TV',external_ids:{imdb:['tt66']}}],
+    [{anilist_id:1}],{s1:[{episode_number:1,aired_season_number:1,absolute_number:null}]});
+  assert.deepEqual(await resolver.resolve('series','tt66:1:1'),{id:'s1',episode:1});
+});
+
+test('missing later cours trigger safe IMDb fallback past the indexed end in S1 and S2', async () => {
+  for (const season of [1,2]) {
+    const first={id:'first',format:'TV',external_ids:{anilist:['100'],imdb:['tt99'],tvdb:['99']}};
+    const later={id:'later',format:'TV',external_ids:{imdb:['tt99'],tvdb:['99']}};
+    const {resolver}=await setup([first],[{anilist_id:100,season:{tvdb:season}}],
+      {first:eps(12,season,season===1?0:25),later:eps(12,season,season===1?12:37)});
+    resolver.fetchJson=async()=>({meta:{name:'Split show',genres:['Animation'],country:'Japan'}});
+    // Retain the index-only first cour when search sees only the newer cour.
+    resolver.api.listAnimePage=async()=>({data:[later]});
+    assert.deepEqual(await resolver.resolve('series',`tt99:${season}:13`),{id:'later',episode:1});
+    assert.equal(await resolver.resolve('series',`tvdb:99:${season}:13`),null);
+    resolver.api.listAnimePage=async()=>({data:[first]});
+    assert.equal(await resolver.resolve('series',`tt99:${season}:13`),null,'an incomplete fallback also fails closed');
+  }
+});
+
+test('indexed IMDb S1 with a missing first cour can recover through search without shifting episodes', async () => {
+  const p1={id:'p1',format:'TV',external_ids:{imdb:['tt77']}};
+  const p2={id:'p2',format:'TV',external_ids:{imdb:['tt77']}};
+  const {resolver}=await setup([p2],[{anilist_id:1}],{p1:eps(13),p2:eps(12,1,13)});
+  resolver.fetchJson=async()=>({meta:{name:'Split show',genres:['Animation'],country:'Japan'}});
+  resolver.api.listAnimePage=async()=>({data:[p1,p2]});
+  assert.deepEqual(await resolver.resolve('series','tt77:1:3'),{id:'p1',episode:3});
+  resolver.api.listAnimePage=async()=>({data:[p2]});
+  assert.equal(await resolver.resolve('series','tt77:1:3'),null);
 });
