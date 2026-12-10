@@ -117,3 +117,43 @@ test('telemetry distinguishes stale playback copies from stale stream lists retu
   assert.ok(result.streams.length);
   assert.deepStrictEqual(handler.playback.stats.snapshot().window.stale, { playCopies: 1, streamLists: 1 });
 });
+
+test('external metadata uses the resolved Miruro record and isolates lookup outages', async () => {
+  const api = {
+    getAnime: async id => ({ id, title: { romaji: 'Indexed show' }, format: 'TV' }),
+    listEpisodes: async () => [{ episode_number: 1 }], listCharacters: async () => []
+  };
+  const IdIndex = require('../lib/services/id_index');
+  const IdResolver = require('../lib/services/id_resolver');
+  const index = new IdIndex({ logger, getRedisClient: async () => null });
+  index.ingest([{ id: 'show', format: 'TV', external_ids: { tvdb: ['44'] } }]); await index.flush();
+  const resolver = new IdResolver({ api, index });
+  const handler = new MetaHandler(api, logger, config, resolver);
+  const result = await handler.handle({ type: 'series', id: 'tvdb:44' });
+  assert.equal(result.meta.name, 'Indexed show');
+  assert.equal(result.meta.id, 'tvdb:44');
+  assert.equal(result.meta.type, 'series');
+  resolver.resolve = async () => { throw Error('offline'); };
+  assert.deepStrictEqual(await handler.handle({ type: 'series', id: 'tvdb:44' }), { meta: null });
+});
+test('unmapped telemetry is recorded only by failed stream mapping requests', async () => {
+  const Stats = require('../lib/services/playback_stats');
+  const stats = new Stats({ logger });
+  const handler = streamHandler({}, { resolve: async () => null });
+  handler.playback.stats = stats;
+  assert.deepStrictEqual(await handler.handle({ type: 'series', id: 'tvdb:44:1:3' }), { streams: [] });
+  assert.deepStrictEqual(stats.snapshot().window.unmapped, { tvdb: 1 });
+});
+
+test('non-anime IMDb requests do not count or emit unmapped notices', async () => {
+  const IdResolver = require('../lib/services/id_resolver');
+  const Stats = require('../lib/services/playback_stats');
+  const logs = [];
+  const stats = new Stats({logger:{info:line=>logs.push(line)}});
+  const resolver = new IdResolver({api:{}, logger,cacheWrap:(k,t,fn)=>fn(),ttl:{hit:60,miss:1},
+    fetchJson:async()=>({meta:{name:'Breaking Bad',genres:['Drama','Crime']}})});
+  const handler=streamHandler({},resolver);handler.playback.stats=stats;
+  for(let n=1;n<=3;n++) await handler.handle({type:'series',id:`tt0903747:1:${n}`});
+  assert.deepStrictEqual(stats.snapshot().window.unmapped,{});
+  assert.deepStrictEqual(logs,[]);
+});

@@ -11,6 +11,8 @@ const constants = require('./lib/constants');
 const MiruroApiClient = require('./lib/clients/miruro_api_client');
 const HlsProxy = require('./lib/services/hls_proxy');
 const IdResolver = require('./lib/services/id_resolver');
+const IdIndex = require('./lib/services/id_index');
+const IdAudit = require('./lib/services/id_audit');
 const PlaybackService = require('./lib/services/playback_service');
 const SourceHealth = require('./lib/services/source_health');
 const SourceDiscovery = require('./lib/services/source_discovery');
@@ -28,7 +30,9 @@ if (!proxySecret) {
 }
 
 const playbackStats = new PlaybackStats({ logger });
-const apiClient = new MiruroApiClient(config, logger, { stats: playbackStats });
+const idIndex = new IdIndex({ logger });
+const apiClient = new MiruroApiClient(config, logger, { stats: playbackStats, index: idIndex });
+idIndex.api = apiClient;
 // Provider and host health, saved to the shared Redis (own namespace) when
 // one is configured. Loaded and saved by server.js, never on a request path.
 const sourceHealth = new SourceHealth({
@@ -47,14 +51,16 @@ const hlsProxy = new HlsProxy({
 });
 
 const catalogHandler = new CatalogHandler(apiClient, logger, config);
-const metaHandler = new MetaHandler(apiClient, logger, config);
 const idResolver = new IdResolver({
   api: apiClient,
+  index: idIndex,
   cacheWrap,
   fetchJson: IdResolver.createFetchJson(logger),
   logger,
   ttl: { hit: config.cache.ttl.idMapHit, miss: config.cache.ttl.idMapMiss }
 });
+const idAudit = new IdAudit({ api: apiClient, index: idIndex, resolver: idResolver, logger });
+const metaHandler = new MetaHandler(apiClient, logger, config, idResolver);
 const playbackService = new PlaybackService({
   api: apiClient,
   proxy: hlsProxy,
@@ -97,9 +103,8 @@ const manifest = {
   types: [constants.CONTENT_TYPE, 'series', 'movie'],
   resources: [
     'catalog',
-    { name: 'meta', types: [constants.CONTENT_TYPE], idPrefixes: [constants.ID_PREFIX] },
-    // Streams also answer for titles opened from Cinemeta (tt) and anime
-    // metadata addons (kitsu:, mal:, anilist:).
+    { name: 'meta', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes },
+    // External metadata IDs share one resolver across all three resources.
     { name: 'stream', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes },
     { name: 'subtitles', types: [constants.CONTENT_TYPE, 'series', 'movie'], idPrefixes: IdResolver.prefixes }
   ],
@@ -153,6 +158,9 @@ logger.info('Addon initialized', {
 
 module.exports = builder.getInterface();
 module.exports.apiClient = apiClient;
+module.exports.idIndex = idIndex;
+module.exports.idAudit = idAudit;
+module.exports.idResolver = idResolver;
 module.exports.hlsProxy = hlsProxy;
 module.exports.playbackService = playbackService;
 module.exports.sourceHealth = sourceHealth;

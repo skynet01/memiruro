@@ -164,6 +164,7 @@ function createApp() {
     // Providers switched off on purpose (EXCLUDED_PROVIDERS, not yet promoted)
     // so status views can show them as off instead of down.
     res.json({ ...addonInterface.sourceHealth.snapshot(),
+      idIndex: { ...addonInterface.idIndex.snapshot(), unmapped: addonInterface.playbackStats.snapshot().lifetime.unmapped },
       excluded: addonInterface.sourceHealth.excludedFor(config.streams.excludedProviders) });
   };
   app.get('/configure/api/status', configureAccess.requireApi, sendSourceStatus);
@@ -220,6 +221,8 @@ if (require.main === module) {
     const { sourceHealth, sourceDiscovery } = addonInterface;
     sourceHealth.load().finally(() => sourceHealth.startAutosave());
     sourceDiscovery.start();
+    addonInterface.idIndex.start();
+    addonInterface.idAudit.start();
     addonInterface.playbackStats.start();
     // Every 6 h: cap Redis keys at a week and drop expired in-memory entries.
     const { playbackService, hlsProxy } = addonInterface;
@@ -241,6 +244,8 @@ if (require.main === module) {
     process.once(signal, () => {
       logger.info(`${signal} received, shutting down`);
       addonInterface.sourceDiscovery.stop();
+      addonInterface.idIndex.stop();
+      addonInterface.idAudit.stop();
       addonInterface.playbackStats.stop();
       maintenance?.stop();
       // Best effort: keep what was learned (bounded by the store timeout).

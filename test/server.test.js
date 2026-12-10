@@ -14,6 +14,10 @@ test('manifest lists only the configured shelves', async () => {
     const LIB = ['miruro_calendar', 'miruro_last_videos'];
     assert.deepStrictEqual(def.catalogs.map(c => c.id), ['miruro_trending', 'miruro_popular', 'miruro_top_rated', 'miruro_newest', 'miruro_airing', 'miruro_movies', ...LIB]);
     assert.strictEqual(def.behaviorHints.newEpisodeNotifications, true);
+    for (const name of ['stream', 'meta', 'subtitles']) {
+      const resource = def.resources.find(r => r.name === name);
+      for (const prefix of ['tmdb:', 'tvdb:', 'anidb:']) assert.ok(resource.idPrefixes.includes(prefix));
+    }
     assert.deepStrictEqual(def.catalogs.find(c => c.id === 'miruro_last_videos').extra, [{ name: 'lastVideosIds', isRequired: true, optionsLimit: 100 }]);
     const cfg = encodeURIComponent(JSON.stringify({ shelves: 'updated,popular' }));
     const custom = await (await fetch(`${base}/${cfg}/manifest.json`)).json();
@@ -60,6 +64,10 @@ test('/health/sources reports provider health as JSON', async () => {
     assert.ok(body.hosts.some(h => h.name === 'blocked.cdn' && h.benchedForSeconds > 0));
     assert.ok(Array.isArray(body.discovery.promoted));
     assert.ok(body.playback.window.selections);
+    assert.ok(body.idIndex);
+    assert.deepStrictEqual(body.idIndex.unmapped, {});
+    assert.ok(Object.hasOwn(body.idIndex, 'loadedAt'));
+    assert.ok(Object.hasOwn(body.idIndex, 'fribbVersion'));
     assert.ok(body.playback.lifetime.selections);
     assert.equal(body.playback.window.api.decodeFailures, 0);
     assert.ok(Array.isArray(body.playback.lifetime.api.topErrors));
