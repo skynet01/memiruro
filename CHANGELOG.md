@@ -1,10 +1,11 @@
 # Changelog
 
-## 1.6.0 (unreleased)
+## 1.6.0 (2026-12-10)
 
 - Streams, metadata and subtitles accept IMDb, TMDB, TVDB, AniDB, Kitsu, MAL and AniList IDs. A daily index combines Fribb anime-lists with Miruro's own links, so indexed titles resolve without Cinemeta. Split releases join through shared TVDB or TMDB IDs, including Baki-Dou Part 2.
 - The index uses Redis hashes with three-day TTLs, a small lookup cache and an in-memory fallback. Downloads parse in a worker and Miruro background lookups run on the low-priority queue. A failed download keeps the last good copy.
 - Playback stats count unmapped episode requests by ID type. Three requests for one title within 24 hours produce an unmapped-title notice, limited to once per title per 24 hours. A weekly audit checks episode mappings and reports failures through an id-audit notice. Both follow the Telegram watcher's existing line format.
+- The Configure status popover shows how many titles the index covers, when it last updated and how many requests found no match.
 - Both source-status endpoints include index load time, Fribb version, link counts, the last error and unmapped counts. ID_INDEX_INTERVAL_MS, ID_INDEX_DELAY_MS and ID_AUDIT_INTERVAL_MS control the scheduled work.
 
 ## 1.5.8 (2026-12-10)

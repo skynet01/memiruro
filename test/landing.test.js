@@ -85,6 +85,7 @@ test('status pill and popover summarize providers, hosts and plays at a glance',
     ],
     hosts: [{ name: 'a.example', benchedForSeconds: 0 }, { name: 'b.example', benchedForSeconds: 60 }],
     discovery: { lastRun: { at: ago(3 * 3600) } },
+    idIndex: { loadedAt: ago(7200), counts: { anilist: 20994 }, unmapped: { tt: 2 } },
     playback: { window: { selections: { ok: 8, failed: 2 }, api: { ok: 10, timeouts: 1 } },
       fallbackCap: { bytes: 1073741824, limitBytes: 214748364800, hit: false } }
   } });
@@ -102,6 +103,7 @@ test('status pill and popover summarize providers, hosts and plays at a glance',
   assert.match(facts, /1 video hosts up, 1 benched/);
   assert.match(facts, /1 of 200 GiB today/);
   assert.match(facts, /Daily source check 3 h ago/);
+  assert.match(facts, /Show index 20,994 titles, updated 2 h ago, 2 unmatched requests/);
 });
 
 test('status fetch errors show a short message and allow retry', async () => {
