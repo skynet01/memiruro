@@ -58,16 +58,19 @@ The `kickassanime` provider is excluded by default because its segment host reje
 
 Streams also answer for titles opened from Cinemeta search results or anime metadata addons:
 
-| ID | How it maps |
+| ID | Episode coordinates |
 | --- | --- |
-| `anilist:<id>[:<ep>]`, `mal:<id>[:<ep>]` | Miruro's own `anilist_id_in` / `mal_id_in` lookup |
-| `kitsu:<id>[:<ep>]` | Kitsu's mappings API to AniList (or MAL), then the lookup |
-| `tt<id>:<season>:<ep>` | Cinemeta title, Miruro search filtered by IMDb id, then the episode whose `aired_season_number` matches, counted across cours |
-| `tt<id>` (movie) | Same search, preferring the `MOVIE` entry |
+| `tt<id>` | `:S:E` or `:E` (season 1); movies need no suffix |
+| `tmdb:<id>`, `tvdb:<id>` | `:S:E` or `:E` (season 1); TMDB movie IDs use the movie resource |
+| `anidb:<id>`, `kitsu:<id>`, `mal:<id>`, `anilist:<id>` | `:E` for the entry's local episode, or `:S:E` for aired-season numbering |
 
-IMDb titles that aren't Animation from Japan, China, Korea, Taiwan or Hong Kong are skipped without touching Miruro. Mappings are cached for seven days, misses for one day, and outages are never cached as misses.
+The external-ID index combines [Fribb anime-lists](https://github.com/Fribb/anime-lists) with Miruro's own external IDs. Miruro's links win when the sources disagree. Entries without an IMDb ID can join the same show's cours through a shared TVDB or TMDB ID. Season 0 and uncertain season mappings return nothing. TMDB season differences use Fribb's season and episode-offset hints.
 
-The addon also supplies WebVTT subtitles for these external IDs. Timing follows Miruro's encode and can differ on files from other addons.
+A daily background build downloads Fribb in a worker, looks up unlinked AniList IDs in batches of 100, and sweeps airing, trending and newest titles. Every catalog, search, lookup and detail response also contributes links. The initial AniList pass is about 210 requests; MAL-only Fribb rows add about 117. Successful batches, including empty matches, are checkpointed in the metadata hash so later runs query new IDs. Unlinked IDs are retried after a week to pick up entries Miruro adds later. All Miruro background calls use the shared low-priority queue, with playback's reserved slot left available.
+
+Redis stores eleven hashes: `miruro:idx:<type>` for `imdb`, `tvdb`, `tmdb_tv`, `tmdb_movie`, `anidb`, `kitsu`, `mal` and `anilist`, plus `records`, `fribb` and `meta`. Builds briefly use `miruro:idx:build:<name>` staging hashes. TTLs are three days and refresh daily. With Redis, the process keeps a 256-entry lookup LRU and a compressed Fribb backup; without Redis it keeps the hashes in memory. Background flushes and builds retry Redis after a failure. Index reads have one 5 ms foreground budget; late results warm the cache. Redis errors open a 30-second circuit breaker. A hit replaces Cinemeta and Miruro name search. A read-only build on December 10, 2026 used 19.44 MB in Redis for 20,994 real Miruro records. The 7.55 MB Fribb file became a 2.56 MB hash payload and a 625 KB compressed process backup. Builds temporarily hold staging hashes as well as the active index.
+
+For unknown IMDb IDs, or before the index loads, the existing Cinemeta path remains. Non-anime titles return nothing after the cached Cinemeta check. AniList, MAL and Kitsu keep their existing lookup fallback. Streams, metadata and WebVTT subtitles accept every ID above. Subtitle timing follows Miruro's encode and can differ on files from other addons.
 
 Miruro metadata pages link to AniList, MyAnimeList and IMDb, and genre chips open the matching filtered shelf.
 
@@ -122,7 +125,10 @@ To keep video off a CDN like Cloudflare, add a DNS-only hostname that reaches th
 | `MIRURO_MIRRORS` | the four official mirrors | Comma-separated base URLs |
 | `MIRURO_MAX_CONCURRENT` | `2` | Upstream requests in flight |
 | `MIRURO_MIN_INTERVAL_MS` | `250` | Minimum gap between upstream request starts |
-| `CACHE_REDIS_URL` | none | Redis for the L2 cache |
+| `CACHE_REDIS_URL` | none | Redis for the L2 cache and external-ID index |
+| `ID_INDEX_INTERVAL_MS` | `86400000` | Daily Fribb/index build interval; `0` disables scheduled builds |
+| `ID_INDEX_DELAY_MS` | `30000` | Delay before the first index build; existing Redis links load at startup |
+| `ID_AUDIT_INTERVAL_MS` | `604800000` | Weekly ID round-trip audit interval; `0` disables it |
 | `RATE_LIMIT_ENABLED`, `SLOW_DOWN_ENABLED` | `true` | Per-client limits (in memory). Clients are keyed by `CF-Connecting-IP` on the `PUBLIC_URL` host (plus any `TRUSTED_CF_HOSTS`) and by IP elsewhere; private-network clients (other containers, localhost) are exempt |
 | `RATE_LIMIT_MAX` | `600` per 15 min | General limit; `/hls` and `/play` share `RATE_LIMIT_HLS_MAX` (600/min) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`, `silent` |
@@ -153,17 +159,22 @@ The message contains the summary itself, with no URLs, tokens, signed paths or i
 - `fallback-traffic`: Direct fallback bytes exceed `PLAYBACK_STATS_FALLBACK_WARN_BYTES` in a window (default 5 GiB, `5368709120`). Clears after the first window at or below the threshold.
 - `fallback-cap`: Direct fallback bytes reach `FALLBACK_DAILY_CAP_BYTES` in a UTC calendar day (default 200 GiB, `214748364800`; `0` disables). Clears at UTC day rollover.
 - `host-benched`: one host receives more than three new benches within a rolling hour. Clears when no tracked host exceeds that threshold.
+- `unmapped-title`: after three unmapped episode requests for one external title ID in a rolling 24 hours, emits `NOTICE unmapped-title: <id> S<s>E<e> returned no sources`. One notice per title ID per 24 hours, across episodes. Requests from metadata, subtitles and background checks do not count.
+- `id-audit`: the weekly audit round-trips episodes from the first airing and popular pages through each carried external ID. It always logs `ID audit finished` with counts; failures also emit one `NOTICE id-audit: N of M checks failed (examples...)`. It runs on the low lane and never fetches playback sources. Its last completed run is saved with the index, so restarts do not repeat a recent weekly audit.
 - `provider-change`: an INFO `NOTICE` when daily discovery promotes or demotes a provider. The summary names the provider and direction; unchanged providers produce no notice.
 
 The daily cap blocks new proxied fallbacks after a Direct entry's own group fails and returns the group's selection error. Working Direct groups, proxied-route plays and Direct entries opened without Stremio's proxy (`directNoProxy`) still work. Existing fallback playlists and transfers continue, so bytes can exceed the cap. Fallback bytes include root and child playlists, subtitles and relayed media response bodies. UTC rollover is checked on traffic, status reads and a 30-second health timer, even with summary logs disabled.
 
 `/health/sources` has `playback.window` and `playback.lifetime`: selections, paths (`direct`, `fallback`, `directNoProxy`, `proxied`), relayed bytes, HLS failures, benches, stale reuse and approximate p50/p95 selection times. Their `api` objects report `ok`, `decodeFailures`, `http400`, `blocked` (403 or challenge), `other4xx`, `http5xx`, `timeouts`, `malformedEnvelopes` and `networkErrors`. `api.topErrors` lists the ten endpoints with the most errors, using templates such as `/api/v1/anime/:id/episodes/:episode/play`. The hourly `Playback stats` line includes the same API counters. `playback.fallbackCap` reports the UTC `day`, `bytes`, `limitBytes` and `hit` state.
 
+Both status endpoints, `/health/sources` and `/configure/api/status`, include `idIndex`: `loadedAt`, `fribbVersion` (the upstream etag when supplied), unique-ID `counts` by type, `miruroLinks`, `lastError` and lifetime `unmapped` counts by requested ID type. The hourly `Playback stats` line and `playback.window` / `playback.lifetime` also contain `unmapped`. Counters and notice limits reset on restart.
+
 Prewarms do not count as plays. `persistence` shows Redis attempt outcomes and last successful load/save times. `discovery.lastRun` has the time, title IDs and state changes. No source URLs, tokens or install keys appear in monitoring counters or alert summaries. Named host/provider and title tracking is capped at 500 entries; counter summaries show the top ten. Pass all three monitoring environment variables to the addon container when using shared Compose.
 
 ## Tests
 
 ```bash
+node scripts/id-index-sanity.js # read-only Fribb/Miruro mapping checks from this Mac
 npm test                      # unit tests
 npm run smoke -- <base-url>   # end-to-end gate against a running instance
 ```
