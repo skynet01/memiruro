@@ -177,3 +177,28 @@ test('stream lookups run on the high lane and fetch candidate lists in parallel'
   assert.ok(seen.slice(2).every(([kind, lane, status]) => kind === 'episodes' && lane === 'high' && status === 'FINISHED'));
   assert.strictEqual(peak, 3, 'episode lists fetched together');
 });
+
+test('a split release without the IMDb id joins through its shared TVDB/TMDB id', async () => {
+  // Baki-dou: Cinemeta lists one 25-episode season; Miruro splits it into the
+  // original entry (IMDb-tagged, 13 eps) and "Part 2" (no IMDb id, 12 eps).
+  const { resolver } = setup({
+    cinemeta: { name: 'Baki-Dou: The Invincible Samurai', genres: ['Animation'], country: 'Japan' },
+    search: [
+      { id: 'p1', format: 'ONA', season_year: 2026, external_ids: { imdb: ['tt38201910'], tvdb: ['467753'], tmdb_tv: ['300054'] } },
+      { id: 'p2', format: 'ONA', season_year: 2026, external_ids: { tvdb: ['467753'], tmdb_tv: ['300054'] } },
+      // Same TVDB id but its own IMDb id: a different show to IMDb, left out.
+      { id: 'sep', format: 'TV', season_year: 2026, external_ids: { imdb: ['tt999'], tvdb: ['467753'] } },
+      { id: 'unrelated', format: 'TV', season_year: 2026, external_ids: { tvdb: ['1'] } }
+    ],
+    episodes: {
+      p1: Array.from({ length: 13 }, (_, i) => ({ episode_number: i + 1, aired_season_number: 1, absolute_number: i + 1 })),
+      p2: Array.from({ length: 12 }, (_, i) => ({ episode_number: i + 1, aired_season_number: 1, absolute_number: i + 14 })),
+      sep: [{ episode_number: 1, aired_season_number: 1, absolute_number: 1 }],
+      unrelated: [{ episode_number: 1, aired_season_number: 1, absolute_number: 1 }]
+    }
+  });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt38201910:1:13'), { id: 'p1', episode: 13 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt38201910:1:16'), { id: 'p2', episode: 3 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt38201910:1:25'), { id: 'p2', episode: 12 });
+  assert.deepStrictEqual(await resolver.resolve('series', 'tt38201910:1:26'), null);
+});

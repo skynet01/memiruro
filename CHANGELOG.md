@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.8 (2026-12-10)
+
+- IMDb episodes now reach split releases that Miruro lists as separate entries. When a "Part 2" entry has no IMDb id but shares the show's TVDB or TMDB id, it joins the mapping, so Cinemeta's later episodes play. Baki-Dou: The Invincible Samurai S1E14 to E25 returned no sources before.
+
 ## 1.5.7 (2026-12-06)
 
 - Configure shows server status as a small pill in the top-right corner, next to Log out. It reads "All good" or names the problem. Click it for a short list: each provider with a colored dot and a bar for start speed, plays this hour, Miruro API health, video hosts, fallback traffic and the last daily check. Hover a provider for details. Switched-off providers show as off, not down.
