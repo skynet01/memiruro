@@ -11,6 +11,7 @@ const constants = require('./lib/constants');
 const MiruroApiClient = require('./lib/clients/miruro_api_client');
 const HlsProxy = require('./lib/services/hls_proxy');
 const IdResolver = require('./lib/services/id_resolver');
+const TmdbEpisodes = require('./lib/services/tmdb_episodes');
 const IdIndex = require('./lib/services/id_index');
 const IdAudit = require('./lib/services/id_audit');
 const PlaybackService = require('./lib/services/playback_service');
@@ -52,6 +53,7 @@ const hlsProxy = new HlsProxy({
 
 const catalogHandler = new CatalogHandler(apiClient, logger, config);
 const idResolver = new IdResolver({
+  tmdbEpisodes: process.env.TMDB_API ? new TmdbEpisodes({ key: process.env.TMDB_API, cacheWrap }) : null,
   api: apiClient,
   index: idIndex,
   cacheWrap,

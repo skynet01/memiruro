@@ -60,7 +60,7 @@ test('incomplete season explains the lookup failure without claiming a playback 
   assert.match(logs[0], /2 of 2 ID checks failed. Playback wasn't tested.*S16E1.*verify the season numbering.*check the episode title/);
   row.external_ids = { tmdb_tv: ['1'] };
   assert.equal((await audit.runOnce()).missingTmdb, 2);
-  assert.match(logs[2], /2 lacked TMDB season data/);
+  assert.match(logs[2], /2 had no verified TMDB match/);
 });
 
 test('aligned TMDB multi-entry audit uses season order and survives restarts without repeating weekly work', async () => {
@@ -76,4 +76,18 @@ test('aligned TMDB multi-entry audit uses season order and survives restarts wit
   const restarted=new IdAudit({api,index,resolver,logger});
   await restarted.runOnce({scheduled:true});
   assert.equal(pages,2);
+});
+
+test('movies and season-zero entries cannot shift a regular episode in the audit', async () => {
+  const row = { id: 'show', format: 'TV', external_ids: { tvdb: ['42'] } };
+  const candidates = [{ id: 'film', format: 'MOVIE' },
+    { id: 'ova', format: 'OVA', hints: [{ season: { tvdb: 0 }, tmdb: [] }] }, row];
+  const index = { snapshot: () => ({}), ingest() {}, flush() {}, recordAudit() {}, lookup: async () => candidates };
+  const api = { listAnimePage: async () => ({ data: [row] }), listEpisodes: async id => {
+    assert.equal(id, 'show');
+    return [{ episode_number: 1, aired_season_number: 1, absolute_number: 1 }];
+  } };
+  const resolver = new IdResolver({ api, index });
+  const audit = new IdAudit({ api, index, resolver, logger: { info() {} } });
+  assert.equal((await audit.runOnce()).failed, 0);
 });
