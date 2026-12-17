@@ -189,3 +189,31 @@ test('indexed IMDb S1 with a missing first cour can recover through search witho
   resolver.api.listAnimePage=async()=>({data:[p2]});
   assert.equal(await resolver.resolve('series','tt77:1:3'),null);
 });
+
+test('a missing absolute number does not hide verified matches or close a gap', async () => {
+  const row = { id: 'op', format: 'TV', external_ids: { tvdb: ['9'] } };
+  const list = [578, 579, 581, null].map((absolute_number, i) =>
+    ({ episode_number: 578 + i, absolute_number, aired_season_number: i ? 16 : 15 }));
+  const { resolver } = await setup([row], [{ anilist_id: 1 }], { op: list });
+  const lookup = n => resolver.resolve('series', 'tvdb:9:16:' + n);
+  assert.deepEqual(await lookup(1), { id: 'op', episode: 579 });
+  assert.equal(await lookup(2), null);
+  assert.deepEqual(await lookup(3), { id: 'op', episode: 580 });
+  assert.equal(await lookup(4), null);
+  list[3].absolute_number = 581;
+  assert.equal(await lookup(3), null);
+});
+
+test('one TV season hint repairs regular tags without rewriting specials, other seasons or cache', async () => {
+  const candidate = { format: 'TV', hints: [{ season: { tvdb: 2 } }] };
+  const episodes = [0, null, 2, 0].map((aired_season_number, i) =>
+    ({ aired_season_number, kind: i === 3 ? 'special' : 'regular' }));
+  const tags = () => IdResolver.seasonEpisodes(candidate, episodes).map(e => e.aired_season_number);
+  assert.deepEqual(tags(), [2, 2, 2, 0]);
+  assert.equal(episodes[0].aired_season_number, 0);
+  episodes[2].aired_season_number = 3;
+  assert.deepEqual(tags(), [0, null, 3, 0]);
+  episodes[2].aired_season_number = 2;
+  candidate.hints.push({ season: { tvdb: 3 } });
+  assert.deepEqual(tags(), [0, null, 2, 0]);
+});

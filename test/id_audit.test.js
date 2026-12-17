@@ -46,6 +46,23 @@ test('notice groups checks by title and gives a safe, actionable example within 
   assert.doesNotMatch(logs[2], /private|wrong video/);
 });
 
+test('incomplete season explains the lookup failure without claiming a playback outage', async () => {
+  const row = { id: 'a', title: 'One Piece', format: 'TV', external_ids: { tvdb: ['1'] } };
+  const api = { listAnimePage: async () => ({ data: [row] }), listEpisodes: async () => [
+    { episode_number: 578, absolute_number: 578, aired_season_number: 15, kind: 'special' },
+    { episode_number: 579, absolute_number: 579, aired_season_number: 16 },
+    { episode_number: 628, absolute_number: null, aired_season_number: 16 }
+  ] };
+  const index = { snapshot: () => ({}), ingest() {}, flush() {}, recordAudit() {}, lookup: async () => [row] };
+  const logs = [];
+  const audit = new IdAudit({ api, index, resolver: new IdResolver({ api, index }), logger: { info: line => logs.push(line) } });
+  await audit.runOnce();
+  assert.match(logs[0], /2 of 2 ID checks failed. Playback wasn't tested.*S16E1.*verify the season numbering.*check the episode title/);
+  row.external_ids = { tmdb_tv: ['1'] };
+  assert.equal((await audit.runOnce()).missingTmdb, 2);
+  assert.match(logs[2], /2 lacked TMDB season data/);
+});
+
 test('aligned TMDB multi-entry audit uses season order and survives restarts without repeating weekly work', async () => {
   const rows = ['a','b'].map((id,n)=>({id,format:'TV',external_ids:{anilist:[String(n+1)],tmdb_tv:['55']}}));
   let pages=0;
