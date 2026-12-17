@@ -96,6 +96,8 @@ def evaluate_events(active, events, now, restarted):
             if kind in active:
                 messages.append(f"{RECOVERED_ICON} Miruro recovered ({kind}): {summary}")
                 del active[kind]
+        elif kind == "id-audit":
+            messages.append(f"Miruro\n{summary}")
         else:
             messages.append(f"{NOTICE_ICON} Miruro ({kind}): {summary}")
     for kind in sorted(active):

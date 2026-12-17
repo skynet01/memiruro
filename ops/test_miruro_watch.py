@@ -30,6 +30,13 @@ class ParseTests(unittest.TestCase):
 
 
 class EventTests(unittest.TestCase):
+    def test_catalog_notice_hides_internal_label(self):
+        summary = "Weekly catalog check flagged 2 of 29 titles. Search Miruro's own catalog."
+        events = watch.parse_lines(f"[2026-12-17T06:12:13.723Z] [INFO] NOTICE id-audit: {summary}")
+        active, messages = watch.evaluate_events({}, events, 100, False)
+        self.assertEqual(messages, ["Miruro\n" + summary])
+        self.assertEqual(active, {})
+
     def test_alert_once_then_recover(self):
         active, msgs = watch.evaluate_events({}, [{"type": "ALERT", "kind": "a", "summary": "s"}], 100, False)
         self.assertEqual(len(msgs), 1)

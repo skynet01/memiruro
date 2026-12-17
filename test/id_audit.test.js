@@ -22,7 +22,28 @@ test('weekly audit round trips every carried external id and logs summary, with 
   const bad = await audit.runOnce();
   assert.equal(bad.failed, 1);
   assert.equal(logs.filter(([line]) => line.startsWith('NOTICE id-audit:')).length, 1);
-  assert.match(logs.at(-2)[0], /^NOTICE id-audit: 1 of 5 checks failed \(anidb:2:1\)$/);
+  assert.match(logs.at(-2)[0], /1 of 1 titles.*E1 \(AniDB\).*no match.*select episode 1/);
+  assert.deepEqual(bad.examples, ['anidb:2:1']);
+});
+
+test('notice groups checks by title and gives a safe, actionable example within the watcher limit', async () => {
+  const rows = ['a', 'b'].map(id => ({ id, title: { english: id === 'a' ? 'Other' : 'One Piece\nhttps://example.com/private' },
+    external_ids: { imdb: [id === 'a' ? 'tt1' : 'tt2'] } }));
+  const api = { listAnimePage: async () => ({ data: rows }), listEpisodes: async id =>
+    (id === 'a' ? [1] : [579, 580]).map(episode_number => ({ episode_number, aired_season_number: 16 })) };
+  const index = { snapshot: () => ({}), ingest() {}, flush() {}, recordAudit() {},
+    lookup: async (_, value) => [{ id: value === 'tt1' ? 'a' : 'b' }] };
+  const logs = [];
+  const resolver = { resolve: async () => ({ id: 'other', episode: 1 }) };
+  const audit = new IdAudit({ api, index, resolver, logger: { info: line => logs.push(line) } });
+  assert.equal((await audit.runOnce()).failed, 3);
+  assert.match(logs[0], /2 of 2 titles.*One Piece S16E1 \(IMDb\).*wrong video.*select episode 579/);
+  assert.doesNotMatch(logs[0], /\n|private|tt2/);
+  assert.ok(logs[0].length <= 300);
+  resolver.resolve = async () => { throw Error('private'); };
+  await audit.runOnce();
+  assert.match(logs[2], /Retry later.*addon logs/);
+  assert.doesNotMatch(logs[2], /private|wrong video/);
 });
 
 test('aligned TMDB multi-entry audit uses season order and survives restarts without repeating weekly work', async () => {
