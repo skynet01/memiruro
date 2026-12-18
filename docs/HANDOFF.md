@@ -1,5 +1,7 @@
 # Miruro handoff
 
+Version 1.6.2 covers the episode matching fixes and Telegram notices below. Bump the version for every GitHub or production update. Ship the same commit to both destinations. See AGENTS.md.
+
 The weekly Telegram notice counts catalog lookups, explains one failure and suggests a workaround. It calls out missing TMDB season data separately. The watcher hides the internal `id-audit` label. Look for `ID audit finished` in the addon logs for the per-title breakdown. A check compares catalog IDs and never tests video playback.
 
 The resolver skips unnumbered rows when matching an episode against a known season boundary. One Piece S16E1 maps to Miruro 579 even though 628 lacks an absolute number. When specials disrupt IMDb or TVDB numbering, Ani.zip can verify the season and episode against the linked AniList and TVDB IDs, original air date and absolute number. The addon caches those records for one day. The audit also checks untagged episodes against Ani.zip. A single TVDB season hint can fill missing or zero season tags on regular TV episodes when no positive tag conflicts. When the index lacks a usable TMDB season mapping, the optional TMDB fallback checks the requested season against Miruro entries that carry the same TMDB ID. A unique air date or a unique normalized title within seven days can identify a regular episode. Conflicting matches stay unresolved. The weekly audit reads TMDB seasons independently and logs recoveredTmdb and missingTmdb. It excludes movies and season-zero entries when building season order.

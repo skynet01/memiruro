@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.2 (2026-12-17)
+
+- Miruro checks Ani.zip and TMDB when episode numbers disagree or season data is missing. It can distinguish episodes that aired on the same day and keep matching a season when one episode lacks a number.
+- Telegram now explains failed catalog checks, names an affected title and suggests what to try.
+
 ## 1.6.1 (2026-12-10)
 
 - Details for a show-wide IMDb, TVDB or TMDB id now list every episode across the Miruro entries the show spans, numbered by season the way players number it. Each episode points at the entry that holds it. Baki-Dou lists all 25 episodes instead of 13, and Frieren and Jujutsu Kaisen list their later seasons. The combined list is only used when Miruro's episode numbers run without gaps; otherwise the single-entry list stays.
