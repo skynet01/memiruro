@@ -66,3 +66,31 @@ test('a remote failure cannot throw into playback or retry on every episode', as
   for (const n of [9, 10]) assert.equal(await f.resolver.resolve('series', 'tmdb:42:3:' + n), null);
   assert.equal(calls, 1);
 });
+
+test('same-day TMDB episodes need a distinct matching title, including punctuation and accents', async () => {
+  const f = fixture();
+  f.remote[0].name = 'In the Forest!';
+  f.remote.push({ ...f.remote[0], episode_number: 10, name: 'The Chunin Exam' });
+  f.eps[0].title = 'In the Forest';
+  f.eps.push({ ...f.eps[0], episode_number: 580, title: 'The Chūnin Exam' });
+  const lookup = n => f.resolver.resolve('series', 'tmdb:42:3:' + n);
+  assert.equal((await lookup(9)).episode, 579);
+  assert.equal((await lookup(10)).episode, 580);
+  f.eps[0].title = 'The Chunin Exam';
+  assert.equal(await lookup(10), null);
+  assert.equal(await lookup(9), null);
+});
+
+test('a title match can bridge one week but cannot override a conflicting unique air date', async () => {
+  const f = fixture();
+  f.remote[0].name = 'Then × And × After';
+  f.eps[0].title = 'Then x And x After';
+  f.eps[0].aired_on = '2020-02-08';
+  const lookup = () => f.resolver.resolve('series', 'tmdb:42:3:9');
+  assert.equal((await lookup()).episode, 579);
+  f.eps[0].aired_on = '2020-02-09';
+  assert.equal(await lookup(), null);
+  f.eps[0].aired_on = '2020-02-08';
+  f.eps.push({ ...f.eps[0], aired_on: '2020-02-01', title: 'Another title', episode_number: 580 });
+  assert.equal(await lookup(), null);
+});
