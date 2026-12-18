@@ -91,3 +91,16 @@ test('movies and season-zero entries cannot shift a regular episode in the audit
   const audit = new IdAudit({ api, index, resolver, logger: { info() {} } });
   assert.equal((await audit.runOnce()).failed, 0);
 });
+
+test('scheduled episodes and unreleased titles cannot trigger a catalog notice', async () => {
+  const row = { id: 'a', external_ids: { anilist: ['1'] }, next_airing: { episode_number: 2, air_at: '2099-01-01' } };
+  const api = { listAnimePage: async () => ({ data: [row, { ...row, id: 'b', status: 'NOT_YET_RELEASED' }] }),
+    listEpisodes: async () => [{ episode_number: 1, aired_on: '2099-01-01' }, { episode_number: 2 }] };
+  const index = { snapshot: () => ({}), ingest() {}, flush() {}, recordAudit() {}, lookup: async () => [] };
+  const logs = [];
+  const audit = new IdAudit({ api, index, resolver: { resolve: async () => null }, logger: { info: line => logs.push(line) } });
+  const result = await audit.runOnce();
+  assert.equal(result.checks, 0);
+  assert.equal(result.titles, 0);
+  assert.deepEqual(logs, ['ID audit finished']);
+});

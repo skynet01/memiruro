@@ -231,7 +231,7 @@ test('briefs are kept from catalog, lookup and detail rows', async () => {
   await api.listAnimePage({ sort: 'x' });
   await api.lookupByExternalId('anilist', 7);
   assert.deepStrictEqual(Object.keys(api.briefFor('x')).sort(),
-    ['at', 'country_of_origin', 'episode_counts', 'episode_duration_minutes', 'id', 'next_airing', 'status']);
+    ['at', 'country_of_origin', 'episode_counts', 'episode_duration_minutes', 'id', 'next_airing', 'status', 'title']);
   assert.strictEqual(api.briefFor('y').episode_counts.sub, 5);
   assert.strictEqual(api.briefFor('missing'), null);
   api.briefs.get('x').at = Date.now() - 2 * ttl.metaAiring * 1000;

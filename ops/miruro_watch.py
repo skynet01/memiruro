@@ -81,8 +81,7 @@ def evaluate_events(active, events, now, restarted):
         # The addon keeps alert state in memory; after a restart it will
         # report again if the problem is still there.
         for kind in sorted(active):
-            messages.append(f"{RECOVERED_ICON} Miruro: {kind} cleared by an addon restart. "
-                            "It will alert again if the problem returns.")
+            messages.append(f"Miruro restarted. The previous {kind} alert reset. Recovery is unconfirmed.")
         active = {}
     for event in events:
         kind, summary = event["kind"], event["summary"]
@@ -96,7 +95,7 @@ def evaluate_events(active, events, now, restarted):
             if kind in active:
                 messages.append(f"{RECOVERED_ICON} Miruro recovered ({kind}): {summary}")
                 del active[kind]
-        elif kind == "id-audit":
+        elif kind in ("id-audit", "no-sources"):
             messages.append(f"Miruro\n{summary}")
         else:
             messages.append(f"{NOTICE_ICON} Miruro ({kind}): {summary}")
@@ -139,8 +138,7 @@ def evaluate_smoke(smoke, passed, failures, now):
     elif status == "suspect":
         listed = "; ".join(failures[:5]) or "no detail"
         more = f" (+{len(failures) - 5} more)" if len(failures) > 5 else ""
-        messages.append(f"{ALERT_ICON} Miruro alert (smoke-test): {len(failures)} end-to-end check(s) "
-                        f"failed twice, 15 min apart: {listed}{more}")
+        messages.append(f"Miruro alert. Two end-to-end test runs failed. Latest failures include {listed}{more}")
         smoke.update(status="failing", failures=failures, since=now)
     else:
         smoke["failures"] = failures

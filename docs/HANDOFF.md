@@ -1,5 +1,7 @@
 # Miruro handoff
 
+Version 1.6.3 keeps unmatched requests in counters only. The stream handler emits a no-sources notice after three fresh upstream misses for the same released episode within 24 hours, at least a minute apart. A fresh source resets the streak. The host watcher distinguishes an alert reset from confirmed recovery.
+
 Version 1.6.2 covers the episode matching fixes and Telegram notices below. Bump the version for every GitHub or production update. Ship the same commit to both destinations. See AGENTS.md.
 
 The weekly Telegram notice counts catalog lookups, explains one failure and suggests a workaround. It calls out missing TMDB season data separately. The watcher hides the internal `id-audit` label. Look for `ID audit finished` in the addon logs for the per-title breakdown. A check compares catalog IDs and never tests video playback.

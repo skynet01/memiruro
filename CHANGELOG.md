@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.3 (2026-12-17)
+
+- Telegram stays quiet when Miruro can't match a title. A missing-source notice now requires three separate checks of the same released episode. It names the episode and suggests what to try.
+- Playback alerts ignore HEAD requests. Missing episodes no longer count toward an API outage. The weekly catalog check skips scheduled releases.
+
 ## 1.6.2 (2026-12-17)
 
 - Miruro checks Ani.zip and TMDB when episode numbers disagree or season data is missing. It can distinguish episodes that aired on the same day and keep matching a season when one episode lacks a number.

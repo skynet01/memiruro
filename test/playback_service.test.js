@@ -400,6 +400,7 @@ test('a HEAD fallback playlist does not consume the daily byte budget', async ()
   const svc = service(cdn().fetch);
   svc.stats = new Stats();
   await svc.resolve({ a: 'x', e: 1, t: 'dub', d: 1, r: 'https://no-such-group.example/' }, { absolute: true, head: true });
+  assert.equal(svc.stats.snapshot().window.selections.ok, 0);
   assert.equal(svc.stats.snapshot().fallbackCap.bytes, 0);
 });
 

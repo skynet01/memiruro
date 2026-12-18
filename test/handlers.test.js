@@ -254,3 +254,30 @@ test('Direct multi-audio is listed when a backup header group has both languages
   const result = await handler.handle({ id: 'miruro:show:1', type: 'anime', config: { route: 'direct', order: 'multi' } });
   assert.deepStrictEqual(result.streams.map(entry => entry.behaviorHints.proxyHeaders.request.Referer), ['https://both.example/']);
 });
+
+test('no-source evidence requires known release, fresh playback and no upstream sources', async () => {
+  const seen = [];
+  let anime = { title: { english: 'Example' }, episode_counts: { sub: 1 } };
+  let reply = { tracks: [], __fetchedAt: 10 };
+  const handler = fixtureStreamHandler({ getAnime: async () => anime, getPlayback: async () => {
+    if (reply instanceof Error) throw reply;
+    return reply;
+  } });
+  handler.playback.stats = { sourceResult: (...args) => seen.push(args), stalePlay() {} };
+  const run = () => handler.handle({ id: 'tt1:1:1', type: 'series', config: { audio: 'dub' } });
+  await run();
+  reply = { ...playable, __fetchedAt: 11 };
+  await run();
+  reply = { tracks: [], __stale: true, __fetchedAt: 12 };
+  await run();
+  reply = Error('gateway timeout');
+  await run();
+  reply = Object.assign(Error('no sources'), { noSourcesAt: 13 });
+  await run();
+  anime.next_airing = { episode_number: 1, air_at: '2099-01-01' };
+  await run();
+  anime = {};
+  await run();
+  assert.deepEqual(seen, [['show', 1, 'Example', 10, true], ['show', 1, 'Example', 11, false],
+    ['show', 1, 'Example', 13, true]]);
+});

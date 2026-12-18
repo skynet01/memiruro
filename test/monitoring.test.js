@@ -106,6 +106,12 @@ test('playback failure alert requires ten plays, deduplicates, and clears on a c
   w.stats.flush();
   assert.equal(w.events('playback-failures').length, 1);
   w.stats.flush();
+  assert.equal(w.events('playback-failures').length, 1, 'idle window');
+  w.stats.selection({ status: 404 });
+  w.stats.flush();
+  assert.equal(w.events('playback-failures').length, 1, 'only failures');
+  w.stats.selection({ status: 200 });
+  w.stats.flush();
   assert.equal(w.events('playback-failures').length, 2);
 });
 
@@ -120,6 +126,7 @@ test('three distinct warned titles trigger playback failure; episodes of one tit
   w.stats.flush();
   assert.equal(w.events('playback-failures').length, 1);
   assert.ok(w.lines.filter(([, line]) => line.startsWith('Playback selection repeatedly failed')).length >= 6);
+  w.stats.selection({ status: 200 });
   w.stats.flush();
   assert.equal(w.events('playback-failures').length, 2);
 });

@@ -97,8 +97,11 @@ test('real logger alert lines obey the watcher regex, levels and private-data-fr
     for (let i = 0; i < 4; i++) stats.bench('host', 'https://private/signed/path?token=hidden');
     for (let i = 0; i < 10; i++) stats.selection({ status: 404 });
     stats.flush();
+    stats.selection({ status: 200 });
     stats.flush();
     for (let i = 0; i < 5; i++) stats.apiOutcome('v1/anime', 'ok');
+    assert.equal(lines.some(line => line.includes('RECOVERED api-blocked')), false);
+    for (let i = 0; i < 20; i++) stats.apiOutcome('v1/anime', 'ok');
     now += 3600000;
     stats.tick();
     const Health = require('../lib/services/source_health');
@@ -122,4 +125,18 @@ test('real logger alert lines obey the watcher regex, levels and private-data-fr
       assert.doesNotMatch(match[4], /https?:|\/|token|install-key|hidden|secret|[\r\n]/i);
     }
   } finally { console.log = savedLog; console.warn = savedWarn; }
+});
+
+test('episode absence does not count as API downtime or hide a real gateway error', async () => {
+  const lines = [];
+  const stats = new Stats({ logger: { warn: line => lines.push(line) } });
+  for (const answer of [response(404, {}), response(502, { detail: 'no sources' })]) {
+    const api = client(stats, async () => answer);
+    for (let i = 0; i < 20; i++) await assert.rejects(api.request('v1/anime/a/episodes/' + i + '/play'),
+      err => !!err.noSourcesAt === (answer.status === 502));
+  }
+  assert.equal(lines.filter(l => l.startsWith('ALERT api-blocked')).length, 0);
+  assert.equal(stats.snapshot().lifetime.api.http5xx, 20);
+  for (let i = 0; i < 20; i++) stats.apiOutcome('v1/anime', 'http5xx');
+  assert.equal(lines.filter(l => l.startsWith('ALERT api-blocked')).length, 1);
 });

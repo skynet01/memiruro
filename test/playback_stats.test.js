@@ -123,15 +123,14 @@ test('summary scheduling can be disabled and never runs in tests', t => {
   assert.equal(stats.timer, null);
 });
 
-test('unmapped requests count by scheme and notice once per title per 24 hours across episodes', () => {
+test('unmapped requests remain diagnostic counters and never send notices', () => {
   const { stats, logs, advance } = setup();
   stats.unmapped('series', 'tt38201910:1:16');
   stats.unmapped('series', 'tt38201910:1:25');
   assert.equal(logs.length, 0);
   stats.unmapped('series', 'tt38201910:1:16');
-  assert.equal(logs[0][1], 'NOTICE unmapped-title: tt38201910 S1E16 returned no sources');
   stats.unmapped('series', 'tt38201910:1:20');
-  assert.equal(logs.length, 1);
+  assert.equal(logs.length, 0);
   stats.unmapped('series', 'tvdb:467753:1:16');
   assert.deepEqual(stats.snapshot().window.unmapped, { imdb: 4, tvdb: 1 });
   stats.flush();
@@ -139,7 +138,35 @@ test('unmapped requests count by scheme and notice once per title per 24 hours a
   assert.deepEqual(stats.snapshot().window.unmapped, {});
   advance(86400001);
   for (let i = 0; i < 3; i++) stats.unmapped('series', 'tt38201910:1:16');
-  assert.equal(logs.filter(([, line]) => line.startsWith('NOTICE unmapped-title:')).length, 2);
+  assert.equal(logs.filter(([, line]) => line.startsWith('NOTICE')).length, 0);
   stats.unmapped('series', 'https://private/token:1:2');
   assert.ok(logs.every(([, line]) => !line.includes('https:')));
+});
+
+test('only three independent empty checks on the same episode trigger a notice', () => {
+  const { stats, logs, advance } = setup();
+  let at = 1000000;
+  const check = (episode = 1, empty = true, ms = 60000) => {
+    advance(ms);
+    at += ms;
+    stats.sourceResult('a', episode, 'Example\nhttps://private/token', at, empty);
+  };
+  check();
+  check(1, true, 0);
+  check(1, true, 5000);
+  check(2);
+  check();
+  assert.equal(logs.length, 0);
+  check(1, false);
+  check(); check();
+  assert.equal(logs.length, 0);
+  check();
+  assert.match(logs[0][1], /^NOTICE no-sources: Example, episode 1.*retry later/);
+  check(); check(); check();
+  assert.equal(logs.length, 1);
+  check(1, true, 86400001);
+  check();
+  assert.equal(logs.length, 1);
+  check();
+  assert.equal(logs.length, 2);
 });

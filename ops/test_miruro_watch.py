@@ -54,6 +54,12 @@ class EventTests(unittest.TestCase):
         active, msgs = watch.evaluate_events(active, [], 200, True)
         self.assertEqual(active, {})
         self.assertIn("restart", msgs[0])
+        self.assertIn("unconfirmed", msgs[0])
+
+    def test_source_notice_is_plain_and_actionable(self):
+        summary = "Example, episode 5. No sources. Retry later."
+        _, msgs = watch.evaluate_events({}, [{"type": "NOTICE", "kind": "no-sources", "summary": summary}], 100, False)
+        self.assertEqual(msgs, ["Miruro\n" + summary])
 
     def test_recovered_without_alert_is_silent(self):
         _, msgs = watch.evaluate_events({}, [{"type": "RECOVERED", "kind": "a", "summary": "s"}], 100, False)
@@ -65,6 +71,11 @@ def at(hour, day=6):
 
 
 class SmokeTests(unittest.TestCase):
+    def test_different_failed_checks_are_not_reported_as_the_same_failure(self):
+        smoke, _ = watch.evaluate_smoke({}, False, ["poster"], at(14))
+        _, msgs = watch.evaluate_smoke(smoke, False, ["stream"], at(15))
+        self.assertIn("two end-to-end test runs", msgs[0].lower())
+        self.assertNotIn("failed twice", msgs[0])
     def test_daily_schedule(self):
         self.assertFalse(watch.smoke_due({}, at(10)))
         self.assertTrue(watch.smoke_due({}, at(14)))
