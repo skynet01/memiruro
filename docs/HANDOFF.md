@@ -1,5 +1,7 @@
 # Miruro handoff
 
+Version 1.6.5 pins path-to-regexp 0.1.13 for router 1 and tmp 0.2.7 for external-editor 3. Keep these overrides until the SDK resolves patched versions on its own. Run npm audit --omit=dev before each release and fix any findings. Avoid npm audit fix --force here because it proposed downgrading the SDK to 0.7.1.
+
 Version 1.6.4 adds two TMDB fallbacks. A close title match needs unique dated episodes on both sides with the same numbering offset and no competing title nearby. If that fails, a linked TVDB episode ID needs a unique Ani.zip record, compatible titles and a matching Miruro absolute number and air date. The audit can propose an absolute number within 14 days for verification through the resolver. Both metadata caches use v3 keys. One Piece 628 lacks an absolute number and shares its title and date with 627. Keep ambiguous rows unresolved.
 
 Version 1.6.3 keeps unmatched requests in counters only. The stream handler emits a no-sources notice after three fresh upstream misses for the same released episode within 24 hours, at least a minute apart. A fresh source resets the streak. The host watcher distinguishes an alert reset from confirmed recovery.

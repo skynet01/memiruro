@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.5 (2026-12-18)
+
+- Patched two dependencies the Stremio SDK uses for route matching and temporary files.
+
 ## 1.6.4 (2026-12-18)
 
 - Miruro can match episodes with different translated titles when the surrounding episodes agree on the order. It also checks TVDB episode IDs through TMDB and Ani.zip when dates differ.
