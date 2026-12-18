@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.4 (2026-12-18)
+
+- Miruro can match episodes with different translated titles when the surrounding episodes agree on the order. It also checks TVDB episode IDs through TMDB and Ani.zip when dates differ.
+- Fixed a mix-up between numbered parts in Detective Conan and refreshed cached Ani.zip titles.
+
 ## 1.6.3 (2026-12-17)
 
 - Telegram stays quiet when Miruro can't match a title. A missing-source notice now requires three separate checks of the same released episode. It names the episode and suggests what to try.

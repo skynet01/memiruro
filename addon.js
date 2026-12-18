@@ -53,9 +53,10 @@ const hlsProxy = new HlsProxy({
 });
 
 const catalogHandler = new CatalogHandler(apiClient, logger, config);
+const aniZip = new AniZipEpisodes({ cacheWrap });
 const idResolver = new IdResolver({
-  aniZip: new AniZipEpisodes({ cacheWrap }),
-  tmdbEpisodes: process.env.TMDB_API ? new TmdbEpisodes({ key: process.env.TMDB_API, cacheWrap }) : null,
+  aniZip,
+  tmdbEpisodes: process.env.TMDB_API ? new TmdbEpisodes({ key: process.env.TMDB_API, cacheWrap, aniZip }) : null,
   api: apiClient,
   index: idIndex,
   cacheWrap,

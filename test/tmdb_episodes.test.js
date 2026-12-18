@@ -24,6 +24,32 @@ function fixture() {
   return { resolver, api, index, row, eps, remote, tmdbEpisodes, calls: () => calls };
 }
 
+test('TVDB episode links require a unique record, matching air date, absolute number and compatible title', async () => {
+  const f = fixture();
+  f.row.external_ids.tvdb = ['5'];
+  Object.assign(f.eps[0], { absolute_number: 580, title: 'The last stand part two' });
+  Object.assign(f.remote[0], { air_date: '2020-02-10', name: 'The last stand part 2' });
+  const request = f.tmdbEpisodes.request;
+  f.tmdbEpisodes.request = async url => url.pathname === '/3/tv/42/season/3/episode/9/external_ids'
+    ? { ok: true, json: async () => ({ tvdb_id: 77 }) } : request(url);
+  const record = { season: 16, absolute: 580, date: '2020-02-01', tvdbEpisode: 77, title: f.eps[0].title };
+  let rows = [record];
+  f.tmdbEpisodes.aniZip = { list: async () => rows };
+  const resolve = () => f.resolver.resolve('series', 'tmdb:42:3:9');
+  assert.deepEqual(await resolve(), { id: 'show', episode: 579 });
+  for (const change of [{ absolute: 581 }, { date: '2020-02-02' }, { tvdbEpisode: 78 }, { season: 17 }]) {
+    rows = [{ ...record, ...change }];
+    assert.equal(await resolve(), null);
+  }
+  rows = [record, record];
+  assert.equal(await resolve(), null);
+  rows = [record];
+  for (const name of ['The last stand part one', 'A different story part two']) {
+    f.remote[0].name = name;
+    assert.equal(await resolve(), null);
+  }
+});
+
 test('TMDB uses its own numbering and the audit checks the reverse coordinate', async () => {
   const f = fixture();
   assert.deepEqual(await f.resolver.resolve('series', 'tmdb:42:3:9'), { id: 'show', episode: 579 });
@@ -93,4 +119,55 @@ test('a title match can bridge one week but cannot override a conflicting unique
   f.eps[0].aired_on = '2020-02-08';
   f.eps.push({ ...f.eps[0], aired_on: '2020-02-01', title: 'Another title', episode_number: 580 });
   assert.equal(await lookup(), null);
+});
+
+function doubleRelease() {
+  const f = fixture();
+  const dates = ['2020-01-01', '2020-01-08', '2020-01-08', '2020-01-15'];
+  const local = ['The Beginning', 'A Duel In The Forest', 'The Battle at the Palace', 'Journey Home'];
+  const remote = ['The Beginning', 'Duel in the Dark Forest', 'Battle at the Royal Palace', 'Journey Home'];
+  f.eps.length = f.remote.length = 0;
+  dates.forEach((date, i) => {
+    f.eps.push({ kind: 'regular', episode_number: 51 + i, title: local[i], aired_on: date });
+    f.remote.push({ season_number: 3, episode_number: 1 + i, name: remote[i], air_date: date });
+  });
+  f.lookup = n => f.resolver.resolve('series', 'tmdb:42:3:' + n);
+  return f;
+}
+
+test('translated double release matches in both directions between two unique neighbors', async () => {
+  const f = doubleRelease();
+  assert.equal((await f.lookup(2)).episode, 52);
+  assert.equal((await f.lookup(3)).episode, 53);
+  const result = await new IdAudit({ ...f, logger: { info() {} } }).runOnce();
+  assert.equal(result.checks, 4);
+  assert.equal(result.failed, 0);
+});
+
+test('order cannot fill a gap without both neighbors, a clear title and a consistent offset', async () => {
+  for (const change of [
+    f => f.eps.pop(),
+    f => f.eps.shift(),
+    f => { f.eps[3].episode_number++; },
+    f => { f.eps[1].title = 'Another Story'; },
+    f => { f.eps[2].title = f.eps[1].title; },
+    f => { f.eps[1].kind = 'special'; },
+    f => { f.eps[1].title += ' Part 2'; f.remote[1].name += ' Part 1'; },
+    f => { f.eps[1].aired_on = '2020-02-01'; },
+    f => { f.remote[2].episode_number = 4; },
+    f => { f.eps[1].title = f.remote[2].name; }
+  ]) {
+    const f = doubleRelease();
+    change(f);
+    assert.equal(await f.lookup(2), null, String(change));
+  }
+});
+
+test('part labels and digits agree without conflating different parts', async () => {
+  const f = fixture();
+  f.remote[0].name = 'The Water Taxi (1)';
+  f.remote.push({ ...f.remote[0], name: 'The Water Taxi (2)', episode_number: 10 });
+  f.eps[0].title = 'The Water Taxi (Part One)';
+  assert.equal((await f.resolver.resolve('series', 'tmdb:42:3:9')).episode, 579);
+  assert.equal(await f.resolver.resolve('series', 'tmdb:42:3:10'), null);
 });

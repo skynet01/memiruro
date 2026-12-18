@@ -17,6 +17,14 @@ function fixture() {
   return { candidate, episodes, data, aniZip, resolver };
 }
 
+test('fresh Ani.zip records preserve episode IDs and English titles', async () => {
+  const { candidate, data, aniZip } = fixture();
+  Object.assign(data.episodes[0], { tvdbId: 77, title: { en: 'The last stand' } });
+  const [row] = await aniZip.list(candidate, 'tvdb', '42');
+  assert.equal(row.title, 'The last stand');
+  assert.equal(row.tvdbEpisode, 77);
+});
+
 test('a season-zero special consumes an absolute number but leaves regular numbering intact', async () => {
   const { resolver } = fixture();
   for (const prefix of ['tt1', 'tvdb:42']) {

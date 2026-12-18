@@ -130,7 +130,7 @@ To keep video off a CDN like Cloudflare, add a DNS-only hostname that reaches th
 | `CACHE_REDIS_URL` | none | Redis for the L2 cache and external-ID index |
 | `ID_INDEX_INTERVAL_MS` | `86400000` | Daily Fribb/index build interval; `0` disables scheduled builds |
 | `ID_INDEX_DELAY_MS` | `30000` | Delay before the first index build; existing Redis links load at startup |
-| `TMDB_API` | unset | Optional TMDB v3 API key. Match regular episodes by air date or a unique title within a week of the air date. |
+| `TMDB_API` | unset | Optional TMDB v3 API key. Match regular episodes by air date or title. For uncertain matches, check surrounding episodes or verify the TVDB episode ID through Ani.zip. |
 | `ID_AUDIT_INTERVAL_MS` | `604800000` | Weekly ID round-trip audit interval; `0` disables it |
 | `RATE_LIMIT_ENABLED`, `SLOW_DOWN_ENABLED` | `true` | Per-client limits (in memory). Clients are keyed by `CF-Connecting-IP` on the `PUBLIC_URL` host (plus any `TRUSTED_CF_HOSTS`) and by IP elsewhere; private-network clients (other containers, localhost) are exempt |
 | `RATE_LIMIT_MAX` | `600` per 15 min | General limit; `/hls` and `/play` share `RATE_LIMIT_HLS_MAX` (600/min) |
