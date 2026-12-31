@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.6 (2026-12-31)
+
+- The weekly catalog check no longer blocks the server on very long shows. On December 31 (UTC) it froze long enough to drop the ID index, which inflated the Telegram failure count and could make lookups miss for about 30 seconds.
+- Episodes with no known season number are now counted separately in the log. They no longer count as failed ID checks.
+- A subtitle file with a long run of blank lines can no longer freeze the server. 70 KB of padding used to take about two seconds.
+
 ## 1.6.5 (2026-12-18)
 
 - Patched two dependencies the Stremio SDK uses for route matching and temporary files.

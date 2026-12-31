@@ -58,7 +58,9 @@ test('TMDB uses its own numbering and the audit checks the reverse coordinate', 
   assert.equal(result.recoveredTmdb, 1);
   assert.equal(result.failed, 0);
   f.eps[0].aired_on = null;
-  assert.equal((await audit.runOnce()).failed, 1);
+  const undated = await audit.runOnce();
+  assert.equal(undated.failed, 0);
+  assert.equal(undated.unplaced, 1);
 });
 
 test('only an exact direct series link and unique regular episode date qualify', async () => {
@@ -170,4 +172,19 @@ test('part labels and digits agree without conflating different parts', async ()
   f.eps[0].title = 'The Water Taxi (Part One)';
   assert.equal((await f.resolver.resolve('series', 'tmdb:42:3:9')).episode, 579);
   assert.equal(await f.resolver.resolve('series', 'tmdb:42:3:10'), null);
+});
+
+test('TMDB setup lets other work run while matching a long season', async () => {
+  const f = fixture();
+  const day = i => new Date(Date.UTC(1995, 0, 1 + i * 2)).toISOString().slice(0, 10);
+  f.remote.length = 0;
+  for (let i = 0; i < 1000; i++) f.remote.push({ season_number: 3, episode_number: i + 1, name: `Story number ${i} begins`, air_date: day(i) });
+  const local = f.remote.map(e => ({ kind: 'regular', episode_number: e.episode_number, title: e.name, aired_on: e.air_date }));
+  let turns = 0, done = false;
+  const watch = () => { turns++; if (!done) setImmediate(watch); };
+  setImmediate(watch);
+  const result = await f.tmdbEpisodes.coordinates('42', () => false, local);
+  done = true;
+  assert.ok(turns >= 5, `other work ran ${turns} times`);
+  assert.equal(result.ordered.get(500).episode, 500);
 });

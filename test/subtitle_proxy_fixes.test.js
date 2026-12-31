@@ -125,3 +125,21 @@ test('stalled subtitle bodies keep their shared deadline and release their slot'
   });
 });
 
+
+test('blank padding in a subtitle file cannot freeze the server', async () => {
+  const cue = '00:00:01.000 --> 00:00:02.000\nHello\n';
+  for (const [body, isAss] of [
+    ['WEBVTT' + '\n'.repeat(100000) + cue, false],
+    ['\n'.repeat(100000) + '1\n' + cue, false],
+    ['\ufeff\n' + ' \t\n'.repeat(50000) + '  ' + ass, true]
+  ]) {
+    const proxy = makeProxy();
+    proxy.fetchUpstream = async () => ({ res: new Response(body) });
+    const start = performance.now();
+    const entry = await proxy._subtitleText({ url: 'https://cdn.example/sub.vtt', headers: {} });
+    // The old line checks rescanned the padding from every blank line and took seconds.
+    assert.ok(performance.now() - start < 1000, `took ${Math.round(performance.now() - start)} ms`);
+    assert.equal(entry.isAss, isAss);
+    assert.match(entry.vtt, /Hello/);
+  }
+});

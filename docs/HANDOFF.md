@@ -1,5 +1,9 @@
 # Miruro handoff
 
+Version 1.6.6 fixes the weekly ID audit. It yields after every check, because Shin Chan's 2,584 rows blocked the event loop for about two seconds and the ID index timed out and dropped Redis. It uses unique Ani.zip dates for season numbers and logs episodes it cannot place as `unplaced`. Those raise no notice. Awaiting a cached value never lets I/O run, so long loops need an explicit `setImmediate` pause, including on skipped rows. In multiline regexes over upstream text, avoid `^\s*`; it rescans blank lines.
+
+Known stalls left for later: master playlists with thousands of variants (`tagsFor`, about 300 ms at 5,000), and a Redis stall over 500 ms that disables the shared cache for 30 seconds.
+
 Version 1.6.5 pins path-to-regexp 0.1.13 for router 1 and tmp 0.2.7 for external-editor 3. Keep these overrides until the SDK resolves patched versions on its own. Run npm audit --omit=dev before each release and fix any findings. Avoid npm audit fix --force here because it proposed downgrading the SDK to 0.7.1.
 
 Version 1.6.4 adds two TMDB fallbacks. A close title match needs unique dated episodes on both sides with the same numbering offset and no competing title nearby. If that fails, a linked TVDB episode ID needs a unique Ani.zip record, compatible titles and a matching Miruro absolute number and air date. The audit can propose an absolute number within 14 days for verification through the resolver. Both metadata caches use v3 keys. One Piece 628 lacks an absolute number and shares its title and date with 627. Keep ambiguous rows unresolved.
