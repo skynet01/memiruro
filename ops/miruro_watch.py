@@ -68,7 +68,8 @@ def parse_lines(output):
             events.append({
                 "type": match["type"],
                 "kind": match["kind"],
-                "summary": clean(match["summary"]),
+                # The catalog scan reports several results at once.
+                "summary": clean(match["summary"], 700 if match["kind"] == "id-audit" else 300),
             })
     return events
 
@@ -96,7 +97,7 @@ def evaluate_events(active, events, now, restarted):
                 messages.append(f"{RECOVERED_ICON} Miruro recovered ({kind}): {summary}")
                 del active[kind]
         elif kind in ("id-audit", "no-sources"):
-            messages.append(f"Miruro\n{summary}")
+            messages.append("Miruro\n" + summary.replace(" | ", "\n\n"))
         else:
             messages.append(f"{NOTICE_ICON} Miruro ({kind}): {summary}")
     for kind in sorted(active):

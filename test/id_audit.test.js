@@ -22,7 +22,7 @@ test('weekly audit round trips every carried external id and logs summary, with 
   const bad = await audit.runOnce();
   assert.equal(bad.failed, 1);
   assert.equal(logs.filter(([line]) => line.startsWith('NOTICE id-audit:')).length, 1);
-  assert.match(logs.at(-2)[0], /1 of 1 titles.*E1 \(AniDB\).*no match.*select episode 1/);
+  assert.match(logs.at(-2)[0], /Scan finished, no bugs found\. 1 of 5.*Not found: 1 lookup on 1 title, e\.g\. Untitled E1 \(AniDB\)/);
   assert.deepEqual(bad.examples, ['anidb:2:1']);
 });
 
@@ -37,13 +37,13 @@ test('notice groups checks by title and gives a safe, actionable example within 
   const resolver = { resolve: async () => ({ id: 'other', episode: 1 }) };
   const audit = new IdAudit({ api, index, resolver, logger: { info: line => logs.push(line) } });
   assert.equal((await audit.runOnce()).failed, 3);
-  assert.match(logs[0], /2 of 2 titles.*One Piece S16E1 \(IMDb\).*wrong video.*select episode 579/);
+  assert.match(logs[0], /Possible bug: 3 lookups on 2 titles opened the wrong episode, e\.g\. One Piece S16E1 \(IMDb\) opened another title instead of episode 579/);
   assert.doesNotMatch(logs[0], /\n|private|tt2/);
   assert.ok(logs[0].length <= 300);
   resolver.resolve = async () => { throw Error('private'); };
   await audit.runOnce();
-  assert.match(logs[2], /Retry later.*addon logs/);
-  assert.doesNotMatch(logs[2], /private|wrong video/);
+  assert.match(logs[2], /Scan incomplete\..*Scan problem: 3 lookups on 2 titles didn't finish.*addon logs/);
+  assert.doesNotMatch(logs[2], /private|Possible bug|Not found|no bugs/);
 });
 
 test('incomplete season explains the lookup failure without claiming a playback outage', async () => {
@@ -57,10 +57,10 @@ test('incomplete season explains the lookup failure without claiming a playback 
   const logs = [];
   const audit = new IdAudit({ api, index, resolver: new IdResolver({ api, index }), logger: { info: line => logs.push(line) } });
   await audit.runOnce();
-  assert.match(logs[0], /2 of 2 ID checks failed. Playback wasn't tested.*S16E1.*verify the season numbering.*check the episode title/);
+  assert.match(logs[0], /no bugs found\. 2 of 2.*Not found: 2 lookups on 1 title.*S16E1/);
+  assert.doesNotMatch(logs[0], /Possible bug|Scan problem/);
   row.external_ids = { tmdb_tv: ['1'] };
   assert.equal((await audit.runOnce()).missingTmdb, 2);
-  assert.match(logs[2], /2 had no verified TMDB match/);
 });
 
 test('aligned TMDB multi-entry audit uses season order and survives restarts without repeating weekly work', async () => {
@@ -140,7 +140,7 @@ test('episodes without a known season position are counted apart and never raise
   assert.deepEqual(asked, ['tt1:1:1', 'tt1:2:1', 'tt1:3:1']);
   assert.equal(result.checks, 3);
   assert.equal(result.unplaced, 2);
-  assert.match(logs[0], /3 of 3 ID checks failed/);
+  assert.match(logs[0], /3 of 3 lookups/);
 
   const gapsOnly = longShow([ep(1, null), ep(2, 1), ep(3, null), ep(4, 2)]);
   const quiet = await gapsOnly.audit.runOnce();
@@ -205,4 +205,89 @@ test('audit lookups wait for a slow index instead of reporting a miss', async ()
   const audit = new IdAudit({ api, index, resolver: new IdResolver({ api, index }), logger: { info() {} } });
   assert.equal((await audit.runOnce()).failed, 0);
   assert.deepEqual(budgets, [250, 250]);
+});
+
+test('the notice separates bugs, missing matches and unfinished lookups, and stays within the watcher limit', async () => {
+  const { audit, logs } = longShow([ep(1, 1), ep(2, 1), ep(3, 1), ep(4, 1)]);
+  audit.api.listAnimePage = async () => ({ data: [{ id: 'show', title: 'A very long show title that keeps on going', format: 'TV', external_ids: { imdb: ['tt1'] } }] });
+  audit.resolver.resolve = async (type, id) => {
+    const n = Number(id.split(':')[2]);
+    if (n === 4) throw Error('private');
+    return n === 3 ? null : { id: 'show', episode: n === 2 ? 9 : n };
+  };
+  const result = await audit.runOnce();
+  assert.deepEqual([result.wrong, result.notFound, result.unfinished, result.failed], [1, 1, 1, 3]);
+  const parts = logs[0].replace('NOTICE id-audit: ', '').split(' | ');
+  assert.equal(parts.length, 4);
+  assert.match(parts[0], /^Scan incomplete\. 3 of 4 lookups/);
+  assert.match(parts[1], /^Possible bug: 1 lookup on 1 title opened the wrong episode, .* S1E2 \(IMDb\) opened episode 9 instead of 2/);
+  assert.match(parts[2], /^Scan problem: 1 lookup on 1 title didn't finish/);
+  assert.match(parts[3], /^Not found: 1 lookup on 1 title, .* S1E3 \(IMDb\)/);
+  assert.ok(parts.join(' | ').length <= 650, `${parts.join(' | ').length} characters`);
+});
+
+test('a scan that lost the ID index reports itself as failed instead of listing missing titles', async () => {
+  const { audit, logs } = longShow([ep(1, 1), ep(2, 1)]);
+  audit.index.outages = 0;
+  audit.resolver.resolve = async () => { audit.index.outages++; return null; };
+  const result = await audit.runOnce();
+  assert.equal(result.indexLost, true);
+  assert.match(logs[0], /^NOTICE id-audit: Scan failed\. .*ID index.*Ignore/);
+  assert.doesNotMatch(logs[0], /Not found|Possible bug/);
+});
+
+test('a title the index cannot return right after saving it is a scan problem, not a missing match', async () => {
+  const { audit } = longShow([ep(1, 1)]);
+  audit.index.lookup = async () => [];
+  const result = await audit.runOnce();
+  assert.deepEqual([result.unfinished, result.notFound], [1, 0]);
+});
+
+test('a scan that crashes sends one notice until a scan works again', async () => {
+  const { audit, logs } = longShow([ep(1, 1)]);
+  audit.logger.warn = () => {};
+  const page = audit.api.listAnimePage;
+  audit.api.listAnimePage = async () => { throw Error('private'); };
+  assert.equal(await audit._scheduledRun(), false);
+  assert.equal(await audit._scheduledRun(), false);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /^NOTICE id-audit: Scan failed\. It stopped before finishing/);
+  assert.doesNotMatch(logs[0], /private/);
+  audit.api.listAnimePage = page;
+  assert.equal(await audit._scheduledRun(), true);
+});
+
+test('a wrong guess by the scan is not reported as a bug', async () => {
+  const days = ['2020-01-01', '2020-01-08', '2020-01-15'];
+  // Episode 2 is really S1E2, but Miruro tags it season 2 and a placeholder shares its date.
+  // The scan then counts episode 3 as S1E2.
+  const rows = [ep(1, 1, days[0]), ep(2, 2, days[1]), ep(3, 1, days[2]), { ...ep(4, null, days[1]), absolute_number: null }];
+  const records = [{ season: 1, episode: 2, date: days[1], absolute: 2 }];
+  const run = async opened => {
+    const { audit } = longShow(rows, records);
+    audit.resolver.resolve = async (type, id) => ({ id: 'show', episode: { 'tt1:1:1': 1, 'tt1:1:2': opened, 'tt1:2:1': 2 }[id] });
+    return audit.runOnce();
+  };
+  const right = await run(2);
+  assert.deepEqual([right.wrong, right.failed, right.checks], [0, 0, 2]);
+  assert.equal((await run(1)).wrong, 1);
+  // The right answer still counts when the scan skipped that episode as not yet aired.
+  rows[1].episode_number = 50;
+  const page = { data: [{ id: 'show', format: 'TV', external_ids: { imdb: ['tt1'] }, next_airing: { episode_number: 9, air_at: '2099-01-01' } }] };
+  const { audit } = longShow(rows, records);
+  audit.api.listAnimePage = async () => page;
+  audit.resolver.resolve = async (type, id) => ({ id: 'show', episode: id === 'tt1:1:1' ? 1 : 50 });
+  assert.equal((await audit.runOnce()).wrong, 0);
+  // No catalog record for the number at all: the scan can't call that a bug.
+  records[0].episode = 7;
+  assert.equal((await run(1)).wrong, 0);
+});
+
+test('two episodes claiming one catalog number are not checked unless one is proven', async () => {
+  const days = ['2020-01-01', '2020-01-08', '2020-01-15'];
+  const { audit, asked } = longShow([ep(1, 1, days[0]), ep(3, 1, days[1]), ep(4, null, days[2])],
+    [{ season: 1, episode: 1, date: days[1], absolute: 3 }]);
+  const result = await audit.runOnce();
+  assert.deepEqual(asked, ['tt1:1:1', 'tt1:1:4']);
+  assert.equal(result.checks, 2);
 });

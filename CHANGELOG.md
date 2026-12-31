@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.7 (2026-12-31)
+
+- Fixed Doraemon (2005) S17E29 to E33, which played the wrong episodes. When Miruro's air dates run backwards within a season, the addon now asks Ani.zip for the order.
+- The weekly Telegram notice now says whether the scan found a possible bug, couldn't finish, or only hit episodes Miruro couldn't match.
+- If the ID index drops out during a scan, the notice says the scan failed and to ignore it. Miruro retries every hour until one works.
+
 ## 1.6.6 (2026-12-31)
 
 - The weekly catalog check no longer blocks the server on very long shows. On December 31 (UTC) it froze long enough to drop the ID index, which inflated the Telegram failure count and could make lookups miss for about 30 seconds.

@@ -37,6 +37,12 @@ class EventTests(unittest.TestCase):
         self.assertEqual(messages, ["Miruro\n" + summary])
         self.assertEqual(active, {})
 
+    def test_catalog_notice_puts_each_result_on_its_own_line(self):
+        parts = ["Scan finished. " + "a" * 150, "Possible bug: " + "b" * 150, "Not found: " + "c" * 150]
+        events = watch.parse_lines(f"[2026-12-17T06:12:13.723Z] [INFO] NOTICE id-audit: {' | '.join(parts)}")
+        _, messages = watch.evaluate_events({}, events, 100, False)
+        self.assertEqual(messages, ["Miruro\n" + "\n\n".join(parts)])
+
     def test_alert_once_then_recover(self):
         active, msgs = watch.evaluate_events({}, [{"type": "ALERT", "kind": "a", "summary": "s"}], 100, False)
         self.assertEqual(len(msgs), 1)

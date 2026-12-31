@@ -63,3 +63,33 @@ test('a displaced absolute number cannot also match a nonexistent final episode'
   const { resolver } = fixture();
   assert.equal(await resolver.resolve('series', 'tt1:2:4'), null);
 });
+
+// Doraemon S17E29-33: Miruro lists the episode that aired last ahead of the four before it.
+function swapped() {
+  const f = fixture();
+  const dates = { 10: '10', 11: '11', 12: '16', 13: '13', 14: '14', 15: '17' };
+  f.episodes.splice(0, Infinity, ...Object.entries(dates).map(([n, day]) => ({ kind: 'regular', episode_number: +n,
+    aired_season_number: n > 10 ? 2 : 1, absolute_number: +n, aired_on: '2020-02-' + day })));
+  f.data.episodes = [11, 13, 14, 12, 15].map((n, i) => ({ tvdbShowId: 42, seasonNumber: 2, episodeNumber: i + 1,
+    absoluteEpisodeNumber: n, airDate: '2020-02-' + dates[n] }));
+  return f;
+}
+
+test('air dates that run backwards within a season are settled by Ani.zip', async () => {
+  const { resolver } = swapped();
+  for (const prefix of ['tt1', 'tvdb:42']) {
+    const played = [];
+    for (const n of [1, 2, 3, 4, 5]) played.push((await resolver.resolve('series', prefix + ':2:' + n))?.episode);
+    assert.deepEqual(played, [11, 13, 14, 12, 15]);
+  }
+});
+
+test('only the episodes with backward dates need Ani.zip, and an outage keeps the Miruro order', async () => {
+  const { resolver, aniZip } = swapped();
+  let calls = 0;
+  aniZip.request = async () => { calls++; throw Error('offline'); };
+  for (const [n, expected] of [[1, 11], [5, 15]]) assert.equal((await resolver.resolve('series', 'tt1:2:' + n)).episode, expected);
+  assert.equal(calls, 0);
+  assert.equal((await resolver.resolve('series', 'tt1:2:2')).episode, 12);
+  assert.equal(calls, 1);
+});

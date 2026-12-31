@@ -228,3 +228,15 @@ test('a TVDB lookup does not repeat its own sibling join', async () => {
   assert.ok((await index.lookup('tvdb','467753')).some(r=>r.id==='p2'));
   assert.equal(same,1);
 });
+
+test('the index counts every time Redis stops answering', async () => {
+  const redis = { hGet: async () => { throw Error('Redis down'); } };
+  const index = new IdIndex({ logger: { info() {}, warn() {} }, getRedisClient: async () => null });
+  index.redis = redis;
+  assert.equal(index.outages, 0);
+  await index.lookup('imdb', 'tt1');
+  assert.equal(index.outages, 1);
+  await index._fallback(Error('ID index timeout'));
+  index.stop();
+  assert.equal(index.outages, 2);
+});
